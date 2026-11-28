@@ -1,0 +1,8 @@
+name: initial-config
+steps:
+  - action: /make-changes
+  - action: CheckTests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
+    min_line_rate: 0.80
+  - action: /verify
