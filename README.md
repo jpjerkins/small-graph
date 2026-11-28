@@ -27,14 +27,24 @@ dotnet test
 dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResults/)
 ```
 
+## Install
+
+```sh
+scripts/install.sh
+```
+
+Publishes to `~/.local/share/small-factory` and links `~/.local/bin/small-factory` (make sure that is on your `PATH`). Override with `PREFIX=...` and `BIN_DIR=...`. Re-run to update. Remove with `rm -rf ~/.local/share/small-factory ~/.local/bin/small-factory`.
+
 ## Run
 
 ```sh
-dotnet run --project src/SmallFactory -- run \
+small-factory run \
   --flow flows/initial.yaml \
   --intent path/to/intent.md \
   --workspace path/to/workspace
 ```
+
+Without installing, use `dotnet run --project src/SmallFactory -- run ...` instead.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -52,7 +62,7 @@ The demo is a seed .NET workspace with a `Slug.From` Intent. Copy it first, beca
 
 ```sh
 cp -R samples/demo /tmp/sf-demo
-dotnet run --project src/SmallFactory -- run \
+small-factory run \
   --flow flows/initial.yaml --intent samples/demo-intent.md --workspace /tmp/sf-demo
 ```
 

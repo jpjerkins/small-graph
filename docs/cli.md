@@ -172,7 +172,7 @@ All Claude-specific details live in `AgenticRunner`; a second harness would be a
 
 ```
 WS=$(mktemp -d) && cp -R samples/demo/. "$WS"
-dotnet run --project src/SmallFactory -- run \
+small-factory run \
   --flow flows/initial.yaml --intent samples/demo-intent.md --workspace "$WS"
 ```
 
