@@ -68,6 +68,18 @@ small-factory run \
 
 A Run of this demo completed with `pass` in under a minute (about $0.35 of agent usage).
 
+### From a Claude Code session
+
+Two skills in `skills/` cover the whole path. Install them by symlink:
+
+```sh
+ln -s "$PWD/skills/intent" ~/.claude/skills/intent
+ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run
+```
+
+1. In a session in the target workspace, run `/intent <goal>`. Claude questions the goal until you agree on testable requirements, then writes the Intent to `~/dev/intents/<slug>.md`. An agreed Intent is never overwritten: a change becomes `<slug>-r2.md`.
+2. Run `/factory-run ~/dev/intents/<slug>.md`. Claude checks the workspace, starts the Run in the background, and reports each Job's result, the cost and the changed files. On a failure it points to the evidence. It never fixes or reruns anything on its own.
+
 ## What a Run leaves behind
 
 ```
