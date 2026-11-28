@@ -1,3 +1,5 @@
+using SmallFactory.Capacity;
+
 namespace SmallFactory;
 
 public static class Cli
@@ -5,12 +7,15 @@ public static class Cli
     public const string Usage = """
         Usage: small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--harness <claude-executable>]
 
+        Usage: small-graph capacity-check [--dir <dir>]   (dir defaults to $SMALL_GRAPH_HOME/capacity)
+
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
 
     public static async Task<int> RunAsync(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
     {
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
+        if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
         var opts = new Dictionary<string, string>();
         if (args.Length == 0 || args[0] != "run") return Usage3(err, args.Length == 0 ? "missing command" : $"unknown command '{args[0]}'");
         for (var i = 1; i < args.Length; i += 2)
@@ -50,6 +55,25 @@ public static class Cli
                 err.WriteLine($"error: Runner failure at {result.FailedAt}: {result.Reason}");
                 return 2;
         }
+    }
+
+    private static async Task<int> CapacityAsync(string[] args, TextWriter @out, TextWriter err)
+    {
+        if (args.Length > 3 || (args.Length > 1 && args[1] != "--dir")) return Usage3(err, $"unknown option '{args[1]}'");
+        if (args.Length == 2) return Usage3(err, "option --dir needs a value");
+        if (args.Length == 3 && args[1] != "--dir") return Usage3(err, $"unknown option '{args[1]}'");
+        var dir = args.Length == 3 ? args[2] : Environment.GetEnvironmentVariable("SMALL_GRAPH_HOME") is { Length: > 0 } home ? Path.Combine(home, "capacity") : null;
+        if (dir is null) return Usage3(err, "no --dir and SMALL_GRAPH_HOME is not set");
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var readers = new Dictionary<string, Func<DateTimeOffset, Task<Reading>>>
+        {
+            ["claude"] = _ => ClaudeReader.ReadAsync(Path.Combine(dir, "claude.json")),
+            ["codex"] = n => CodexReader.ReadAsync("codex", n, TimeSpan.FromSeconds(30)),
+            ["openrouter"] = n => OpenRouterReader.ReadAsync(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"), n),
+        };
+        var (lines, code) = await CapacityCheck.RunAsync(dir, DateTimeOffset.Now, TimeZoneInfo.Local, readers);
+        foreach (var l in lines) @out.WriteLine(l);
+        return code;
     }
 
     private static int Usage3(TextWriter err, string problem)
