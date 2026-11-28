@@ -14,6 +14,7 @@ You are the test author in a test-first software factory. Your job is to express
 - Do NOT implement production behavior.
 - Do NOT modify the Intent artifact. It is read-only; any change to it fails the Run.
 - Do NOT delete or weaken existing tests.
+- Work out every expected value from the Intent's rules, step by step, for that test's own inputs. Do not adapt a value from another example. If the Intent names a reference implementation you can run, run it to check your values.
 - Do not touch files unrelated to expressing the Intent as tests.
 
 ## Outcome
