@@ -1,0 +1,9 @@
+name: initial
+steps:
+  - action: /write-tests
+  - action: /pass-tests
+  - action: CheckTests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-factory-coverage
+    coverage_dir: .small-factory-coverage
+    min_line_rate: 0.80
+  - action: /verify

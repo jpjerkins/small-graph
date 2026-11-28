@@ -1,0 +1,6 @@
+bin/
+obj/
+.small-factory/
+.small-factory-coverage/
+TestResults/
+coverage/
