@@ -1,4 +1,4 @@
-# small-factory
+# small-graph
 
 A small, foreground CLI that takes an agreed **Intent** and autonomously produces a software change verified against it, or records enough evidence to explain why it could not.
 
@@ -22,17 +22,17 @@ A `pass` advances the Run; anything else ends it, with evidence. There are no re
 ## Setup (once per machine)
 
 ```sh
-git clone https://github.com/jpjerkins/small-factory.git ~/dev/small-factory
-cd ~/dev/small-factory
-scripts/install.sh                                            # puts `small-factory` on PATH
+git clone https://github.com/jpjerkins/small-graph.git ~/dev/small-graph
+cd ~/dev/small-graph
+scripts/install.sh                                            # puts `small-graph` on PATH
 ln -s "$PWD/skills/intent"      ~/.claude/skills/intent       # /intent
 ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
 ```
 
-- **Install location:** `install.sh` publishes to `~/.local/share/small-factory` and links `~/.local/bin/small-factory`, which must be on your `PATH`. Override with `PREFIX=...` and `BIN_DIR=...`.
+- **Install location:** `install.sh` publishes to `~/.local/share/small-graph` and links `~/.local/bin/small-graph`, which must be on your `PATH`. Override with `PREFIX=...` and `BIN_DIR=...`.
 - **Updating:** after `git pull`, re-run `install.sh`. The skills are symlinks, so they update with the pull.
-- **Removing:** `rm -rf ~/.local/share/small-factory ~/.local/bin/small-factory ~/.claude/skills/intent ~/.claude/skills/factory-run`.
-- **Location matters:** the skills expect the repo at `~/dev/small-factory`.
+- **Removing:** `rm -rf ~/.local/share/small-graph ~/.local/bin/small-graph ~/.claude/skills/intent ~/.claude/skills/factory-run`.
+- **Location matters:** the skills expect the repo at `~/dev/small-graph`.
 
 ## Prepare the workspace
 
@@ -40,7 +40,7 @@ The workspace is the project the factory changes. Before a Run:
 
 - **.NET only.** The shipped Flow's `CheckTests` runs `dotnet test --collect:"XPlat Code Coverage"` and requires 80% line coverage, so the workspace needs a .NET solution whose test project references `coverlet.collector`. For another stack, copy `flows/initial.yaml` and change `command` and `coverage_dir` (see [docs/cli.md](docs/cli.md#flow-schema)).
 - **Commit or stash your own changes.** The Run edits the workspace directly. A clean tree keeps the agents' changes easy to review and to revert.
-- **Gitignore the Run records.** Add `.small-factory/` to the workspace's `.gitignore`, or keep Run records elsewhere with `--runs-dir`.
+- **Gitignore the Run records.** Add `.small-graph/` to the workspace's `.gitignore`, or keep Run records elsewhere with `--runs-dir`.
 
 ## Use it from a Claude Code session
 
@@ -59,8 +59,8 @@ The workspace is the project the factory changes. Before a Run:
 
 ```sh
 cd path/to/workspace
-small-factory run \
-  --flow ~/dev/small-factory/flows/initial.yaml \
+small-graph run \
+  --flow ~/dev/small-graph/flows/initial.yaml \
   --intent ~/dev/intents/<slug>.md \
   --workspace .
 ```
@@ -80,19 +80,19 @@ The Run prints one line per Job and exits with a code:
 | `--flow` | (required) | Flow definition (YAML). Agentic prompts are read from `<flow dir>/actions/<name>.md`. |
 | `--intent` | (required) | The Intent artifact (Markdown). It is copied into the Run and must not change during it. |
 | `--workspace` | (required) | The project directory the agents work in. |
-| `--runs-dir` | `.small-factory/runs` under the current directory | Where Run records go. |
+| `--runs-dir` | `.small-graph/runs` under the current directory | Where Run records go. |
 | `--harness` | `claude` | Claude Code executable. |
 
-Without installing, run `dotnet run --project ~/dev/small-factory/src/SmallFactory -- run ...`.
+Without installing, run `dotnet run --project ~/dev/small-graph/src/SmallFactory -- run ...`.
 
 ### Try the demo
 
 The demo is a seed .NET workspace with a `Slug.From` Intent. Copy it first, because the Run changes the workspace.
 
 ```sh
-cd ~/dev/small-factory
+cd ~/dev/small-graph
 cp -R samples/demo /tmp/sf-demo
-small-factory run --flow flows/initial.yaml --intent samples/demo-intent.md --workspace /tmp/sf-demo
+small-graph run --flow flows/initial.yaml --intent samples/demo-intent.md --workspace /tmp/sf-demo
 ```
 
 A Run of this demo completed with `pass` in under a minute (about $0.35 of agent usage).
@@ -102,7 +102,7 @@ A Run of this demo completed with `pass` in under a minute (about $0.35 of agent
 Use these files to understand a Run, especially one that failed. Start with `run.yaml`, then open the failing Job's `result.md`.
 
 ```
-.small-factory/runs/<run-id>/
+.small-graph/runs/<run-id>/
   run.yaml          Run record: status, Outcome, and each Job's result
   journal.jsonl     append-only event log; enough on its own to explain the Run
   intent.md         copy of the Intent

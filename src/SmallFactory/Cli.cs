@@ -3,7 +3,7 @@ namespace SmallFactory;
 public static class Cli
 {
     public const string Usage = """
-        Usage: small-factory run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--harness <claude-executable>]
+        Usage: small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--harness <claude-executable>]
 
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
@@ -25,7 +25,7 @@ public static class Cli
         var flowPath = Path.GetFullPath(opts["--flow"]);
         var intent = Path.GetFullPath(opts["--intent"]);
         var workspace = Path.GetFullPath(opts["--workspace"]);
-        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-factory", "runs"));
+        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var harness = opts.GetValueOrDefault("--harness") ?? "claude";
         if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness); // the agent runs with cwd = workspace
 

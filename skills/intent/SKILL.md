@@ -9,7 +9,7 @@ You run in a human-driven session in the target workspace. Turn the owner's goal
 
 ## Steps
 
-1. **Ground.** Read enough of the workspace to ask grounded questions: stack, the projects and public APIs the goal touches, the test project and framework, how tests run. The shipped Flow (`~/dev/small-factory/flows/initial.yaml`) runs `CheckTests` as `dotnet test --collect:"XPlat Code Coverage"` with a minimum line rate of 0.80, so it needs a .NET solution whose test project references `coverlet.collector`. If the workspace lacks either, tell the owner now: the Run will fail at CheckTests unless the Intent or the workspace changes. Done when you can name the types, files and test project the Intent will land in.
+1. **Ground.** Read enough of the workspace to ask grounded questions: stack, the projects and public APIs the goal touches, the test project and framework, how tests run. The shipped Flow (`~/dev/small-graph/flows/initial.yaml`) runs `CheckTests` as `dotnet test --collect:"XPlat Code Coverage"` with a minimum line rate of 0.80, so it needs a .NET solution whose test project references `coverlet.collector`. If the workspace lacks either, tell the owner now: the Run will fail at CheckTests unless the Intent or the workspace changes. Done when you can name the types, files and test project the Intent will land in.
 
 2. **Grill.** Ask a few focused questions at a time, and challenge until each one is settled:
    - **Vague** wording: "handles", "supports", "fast", "nice". Ask what observable result proves it.
@@ -19,7 +19,7 @@ You run in a human-driven session in the target workspace. Turn the owner's goal
 
    Done when every requirement is independently testable and verifiable, and you know the exact public API (names, signatures, namespaces) it targets.
 
-3. **Draft** in the format of `~/dev/small-factory/samples/demo-intent.md`:
+3. **Draft** in the format of `~/dev/small-graph/samples/demo-intent.md`:
    - `# Intent: <short title>`
    - one short goal paragraph naming the exact public API
    - `## Requirements`: a numbered list, one testable behavior per item
@@ -32,4 +32,4 @@ You run in a human-driven session in the target workspace. Turn the owner's goal
 
 5. **Hand off.** Print the written path and the exact next step, either of:
    - `/factory-run <intent path>`
-   - `small-factory run --flow ~/dev/small-factory/flows/initial.yaml --intent <intent path> --workspace <workspace dir>`
+   - `small-graph run --flow ~/dev/small-graph/flows/initial.yaml --intent <intent path> --workspace <workspace dir>`

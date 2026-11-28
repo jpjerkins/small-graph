@@ -1,11 +1,11 @@
-# small-factory CLI
+# small-graph CLI
 
 First working version of the factory runtime. It loads a Flow from YAML, executes its Steps sequentially as Jobs, and records a Run (YAML record, Journal, evidence). Vocabulary follows [ubiquitous-language.md](ubiquitous-language.md); scope follows [roadmap.md](roadmap.md).
 
 ## Command
 
 ```
-small-factory run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--harness <path-to-claude-executable>]
+small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--harness <path-to-claude-executable>]
 ```
 
 | Option | Required | Meaning |
@@ -13,13 +13,13 @@ small-factory run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--r
 | `--flow` | yes | Flow definition (YAML). Agentic Action prompts are read from `<flow dir>/actions/`. |
 | `--intent` | yes | The Intent artifact (Markdown). Copied into the Run; agents get the path to the copy. |
 | `--workspace` | yes | Directory the agent works in (cwd of every Job) and that is tracked for changes. |
-| `--runs-dir` | no | Where Run directories go. Default `.small-factory/runs` under the current directory. |
+| `--runs-dir` | no | Where Run directories go. Default `.small-graph/runs` under the current directory. |
 | `--harness` | no | Claude Code executable. Default `claude`, resolved on `PATH`. |
 
 Progress goes to stdout, one line per event; errors go to stderr.
 
 ```
-Run 20261127T143000Z-1a2b started → /work/.small-factory/runs/20261127T143000Z-1a2b
+Run 20261127T143000Z-1a2b started → /work/.small-graph/runs/20261127T143000Z-1a2b
 [1/4] /write-tests (agentic) started
 [1/4] /write-tests completed: pass in 2m13s — 3 tests written, RED for the right reason
 ...
@@ -46,8 +46,8 @@ steps:
   - action: /write-tests
   - action: /pass-tests
   - action: CheckTests
-    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-factory-coverage
-    coverage_dir: .small-factory-coverage
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
     min_line_rate: 0.80
   - action: /verify
 ```
@@ -125,7 +125,7 @@ One JSON object per line, opened in append mode and flushed after each line. Eve
 
 ### Workspace change tracking
 
-At Run start the workspace is snapshotted (relative path to sha256). Before each agentic Job and after every Job, changes since Run start are written to `jobs/<id>/changes.md` and journaled as `workspace.changed`. This is harness-agnostic, so `/verify` can compare the whole change with the Intent. Directories named `.git`, `bin`, `obj`, `node_modules`, `.small-factory`, `.small-factory-coverage`, and the runs dir (when inside the workspace) are skipped.
+At Run start the workspace is snapshotted (relative path to sha256). Before each agentic Job and after every Job, changes since Run start are written to `jobs/<id>/changes.md` and journaled as `workspace.changed`. This is harness-agnostic, so `/verify` can compare the whole change with the Intent. Directories named `.git`, `bin`, `obj`, `node_modules`, `.small-graph`, `.small-graph-coverage`, and the runs dir (when inside the workspace) are skipped.
 
 ## CheckTests and the coverage threshold
 
@@ -172,11 +172,11 @@ All Claude-specific details live in `AgenticRunner`; a second harness would be a
 
 ```
 WS=$(mktemp -d) && cp -R samples/demo/. "$WS"
-small-factory run \
+small-graph run \
   --flow flows/initial.yaml --intent samples/demo-intent.md --workspace "$WS"
 ```
 
-Runs are recorded under `.small-factory/runs` in the current directory. Note that `CheckTests` runs `dotnet test` in the workspace root, which has a single solution (`Demo.slnx`).
+Runs are recorded under `.small-graph/runs` in the current directory. Note that `CheckTests` runs `dotnet test` in the workspace root, which has a single solution (`Demo.slnx`).
 
 ## Limitations
 

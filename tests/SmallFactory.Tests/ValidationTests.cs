@@ -98,7 +98,7 @@ public class ValidationTests
         using var env = new TestEnv();
         var (code, stdout, _) = await env.RunAsync(["--help"]);
         Assert.Equal(0, code);
-        Assert.Contains("small-factory run", stdout);
+        Assert.Contains("small-graph run", stdout);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class ValidationTests
         {
             var (code, _, _) = await env.RunAsync(env.Args(runsDir: false, harness: false));
             Assert.Equal(0, code);
-            Assert.Single(Directory.GetDirectories(Path.Combine(Path.GetFullPath(env.Root), ".small-factory", "runs")));
+            Assert.Single(Directory.GetDirectories(Path.Combine(Path.GetFullPath(env.Root), ".small-graph", "runs")));
         }
         finally
         {

@@ -24,7 +24,7 @@ public sealed class WorkspaceSnapshot
 {
     // ponytail: hardcoded ignore list (build output, VCS, our own dirs); make it configurable if a Flow needs different tracking.
     private static readonly HashSet<string> IgnoredDirs =
-        [".git", "bin", "obj", "node_modules", ".small-factory", ".small-factory-coverage"];
+        [".git", "bin", "obj", "node_modules", ".small-graph", ".small-graph-coverage"];
 
     private readonly string _root;
     private readonly string? _runsDir;

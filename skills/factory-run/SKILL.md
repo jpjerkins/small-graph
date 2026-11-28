@@ -1,27 +1,27 @@
 ---
 name: factory-run
-description: Start a small-factory Run on an Intent and report its result. Use on "/factory-run <intent> [workspace]" or when asked to run the small factory on an Intent.
+description: Start a small-graph Run on an Intent and report its result. Use on "/factory-run <intent> [workspace]" or when asked to run the small factory on an Intent.
 ---
 
 # factory-run
 
 Arguments: `<intent path> [workspace]`. Workspace defaults to the session's current directory. Accept `--flow <path>` and `--runs-dir <path>` overrides if the owner gives them. Resolve every path to absolute.
 
-Reference for the CLI (options, run dir, Journal events): `~/dev/small-factory/docs/cli.md`.
+Reference for the CLI (options, run dir, Journal events): `~/dev/small-graph/docs/cli.md`.
 
 ## 1. Preflight
 
 - Intent file and workspace must exist. If either is missing, stop and say which.
 - `git -C <workspace> status --porcelain` non-empty: warn that the Run edits the workspace, so uncommitted changes will mix with the agent's. Continue.
-- `git -C <workspace> check-ignore -q .small-factory/runs/x` fails (and no `--runs-dir` given): warn that Run records will land untracked in the workspace; suggest `--runs-dir <elsewhere>` or adding `.small-factory/` to `.gitignore`. Continue.
+- `git -C <workspace> check-ignore -q .small-graph/runs/x` fails (and no `--runs-dir` given): warn that Run records will land untracked in the workspace; suggest `--runs-dir <elsewhere>` or adding `.small-graph/` to `.gitignore`. Continue.
 - Tell the owner: this starts real `claude -p` agent sessions that cost money (the demo cost about $0.35 and took under a minute; real work can cost much more and take up to 30 min per agentic Job). Then start it.
 
 ## 2. Start
 
-Command: `small-factory` if `command -v small-factory` finds it, else `dotnet run --project ~/dev/small-factory/src/SmallFactory --`.
+Command: `small-graph` if `command -v small-graph` finds it, else `dotnet run --project ~/dev/small-graph/src/SmallFactory --`.
 
 ```
-<cmd> run --flow <flow, default ~/dev/small-factory/flows/initial.yaml> \
+<cmd> run --flow <flow, default ~/dev/small-graph/flows/initial.yaml> \
   --intent <abs intent> --workspace <abs workspace> [--runs-dir <abs dir>]
 ```
 

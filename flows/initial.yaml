@@ -3,7 +3,7 @@ steps:
   - action: /write-tests
   - action: /pass-tests
   - action: CheckTests
-    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-factory-coverage
-    coverage_dir: .small-factory-coverage
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
     min_line_rate: 0.80
   - action: /verify

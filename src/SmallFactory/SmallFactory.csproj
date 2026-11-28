@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>small-factory</AssemblyName>
+    <AssemblyName>small-graph</AssemblyName>
     <RootNamespace>SmallFactory</RootNamespace>
   </PropertyGroup>
 

@@ -1,6 +1,6 @@
 bin/
 obj/
-.small-factory/
-.small-factory-coverage/
+.small-graph/
+.small-graph-coverage/
 TestResults/
 coverage/
