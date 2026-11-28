@@ -7,7 +7,7 @@ public class EndToEndTests
     private static string RepoRoot()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);
-        while (d != null && !File.Exists(Path.Combine(d.FullName, "flows", "initial.yaml"))) d = d.Parent;
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "flows", "code-change-v1.yaml"))) d = d.Parent;
         return d?.FullName ?? throw new InvalidOperationException("repo root not found");
     }
 
@@ -20,7 +20,7 @@ public class EndToEndTests
         Directory.CreateDirectory(Path.Combine(env.FlowDir, "actions"));
         foreach (var f in Directory.GetFiles(Path.Combine(shipped, "actions")))
             File.Copy(f, Path.Combine(env.FlowDir, "actions", Path.GetFileName(f)));
-        var yaml = File.ReadAllText(Path.Combine(shipped, "initial.yaml"));
+        var yaml = File.ReadAllText(Path.Combine(shipped, "code-change-v1.yaml"));
         env.CheckScript(0.95);
         var swapped = Regex.Replace(yaml, @"^(\s*)command:.*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", RegexOptions.Multiline);
         swapped = Regex.Replace(swapped, @"^(\s*)coverage_dir:.*$", "$1coverage_dir: cov", RegexOptions.Multiline);

@@ -1,4 +1,4 @@
-name: initial
+name: code-change-v1
 steps:
   - action: /write-tests
   - action: /pass-tests

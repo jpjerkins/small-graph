@@ -21,7 +21,7 @@ Reference for the CLI (options, run dir, Journal events): `~/dev/small-graph/doc
 Command: `small-graph` if `command -v small-graph` finds it, else `dotnet run --project ~/dev/small-graph/src/SmallFactory --`.
 
 ```
-<cmd> run --flow <flow, default ~/dev/small-graph/flows/initial.yaml> \
+<cmd> run --flow <flow, default ~/dev/small-graph/flows/code-change-v1.yaml> \
   --intent <abs intent> --workspace <abs workspace> [--runs-dir <abs dir>]
 ```
 

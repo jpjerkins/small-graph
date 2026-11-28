@@ -61,7 +61,7 @@ Callers treat any non-zero exit as HOLD.
 ## Flow schema
 
 ```yaml
-name: initial
+name: code-change-v1
 steps:
   - action: /write-tests
   - action: /pass-tests
@@ -105,7 +105,7 @@ The sha256 of the original Intent is recorded at start. After **every** Job both
 
 ```yaml
 id: 20261127T143000Z-1a2b
-flow: /abs/flows/initial.yaml
+flow: /abs/flows/code-change-v1.yaml
 intent: { path: /abs/intent.md, sha256: ... }
 workspace: /abs/workspace
 status: running | completed | failed | interrupted   # Execution status
@@ -206,7 +206,7 @@ All Claude-specific details live in `AgenticRunner`; a second harness would be a
 ```
 WS=$(mktemp -d) && cp -R samples/demo/. "$WS"
 small-graph run \
-  --flow flows/initial.yaml --intent samples/demo-intent.md --workspace "$WS"
+  --flow flows/code-change-v1.yaml --intent samples/demo-intent.md --workspace "$WS"
 ```
 
 Runs are recorded under `.small-graph/runs` in the current directory. Note that `CheckTests` runs `dotnet test` in the workspace root, which has a single solution (`Demo.slnx`).

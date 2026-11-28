@@ -40,7 +40,7 @@ ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
 
 The workspace is the project the factory changes. Before a Run:
 
-- **.NET only.** The shipped Flow's `CheckTests` runs `dotnet test --collect:"XPlat Code Coverage"` and requires 80% line coverage, so the workspace needs a .NET solution whose test project references `coverlet.collector`. For another stack, copy `flows/initial.yaml` and change `command` and `coverage_dir` (see [docs/cli.md](docs/cli.md#flow-schema)).
+- **.NET only.** The shipped Flow's `CheckTests` runs `dotnet test --collect:"XPlat Code Coverage"` and requires 80% line coverage, so the workspace needs a .NET solution whose test project references `coverlet.collector`. For another stack, copy `flows/code-change-v1.yaml` and change `command` and `coverage_dir` (see [docs/cli.md](docs/cli.md#flow-schema)).
 - **Commit or stash your own changes.** The Run edits the workspace directly. A clean tree keeps the agents' changes easy to review and to revert.
 - **Gitignore the Run records.** Add `.small-graph/` to the workspace's `.gitignore`, or keep Run records elsewhere with `--runs-dir`.
 
@@ -62,7 +62,7 @@ The workspace is the project the factory changes. Before a Run:
 ```sh
 cd path/to/workspace
 small-graph run \
-  --flow ~/dev/small-graph/flows/initial.yaml \
+  --flow ~/dev/small-graph/flows/code-change-v1.yaml \
   --intent ~/dev/intents/<slug>.md \
   --workspace .
 ```
@@ -118,7 +118,7 @@ The demo is a seed .NET workspace with a `Slug.From` Intent. Copy it first, beca
 ```sh
 cd ~/dev/small-graph
 cp -R samples/demo /tmp/sf-demo
-small-graph run --flow flows/initial.yaml --intent samples/demo-intent.md --workspace /tmp/sf-demo
+small-graph run --flow flows/code-change-v1.yaml --intent samples/demo-intent.md --workspace /tmp/sf-demo
 ```
 
 A Run of this demo completed with `pass` in under a minute (about $0.35 of agent usage).
@@ -150,7 +150,7 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 
 - `src/SmallFactory/`: the CLI, Flow Engine and Runners (all Claude Code details are in `AgenticRunner`)
 - `tests/SmallFactory.Tests/`: tests against fake harnesses (hermetic; they never call the real `claude`)
-- `flows/initial.yaml` and `flows/actions/*.md`: the Flow and the prompts sent to the agent
+- `flows/code-change-v1.yaml` and `flows/actions/*.md`: the Flow and the prompts sent to the agent
 - `samples/`: the demo workspace and Intent
 
 ## Docs

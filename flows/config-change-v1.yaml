@@ -1,4 +1,4 @@
-name: initial-config
+name: config-change-v1
 steps:
   - action: /make-changes
   - action: CheckTests
