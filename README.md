@@ -85,6 +85,36 @@ The Run prints one line per Job and exits with a code:
 
 Without installing, run `dotnet run --project ~/dev/small-graph/src/SmallFactory -- run ...`.
 
+## Capacity check
+
+`capacity-check` says whether autonomous AI work may start now, for each subscription (`claude`, `codex`, `openrouter`), so a coordinator can hold back and keep capacity for your own use.
+
+```sh
+small-graph capacity-check [--dir <dir>]
+```
+
+- **Folder:** it reads `$SMALL_GRAPH_HOME/capacity` (the installed wrapper sets `SMALL_GRAPH_HOME` to the repo). Use `--dir <dir>` to point it elsewhere.
+- **Rules:** the windows, reserves, thresholds and overrides live in `capacity/policy.md`. Any mistake there puts every subscription on HOLD.
+- **Output:** one line per subscription, in the form `OK|HOLD <sub> <reason> margin=<m>`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | All three are OK |
+| `1` | At least one is HOLD |
+| `3` | Invalid usage (unknown option, `--dir` without a value, or no `--dir` and no `SMALL_GRAPH_HOME`) |
+
+Treat **any non-zero exit as HOLD**: start no new autonomous work, and re-check every 30 minutes.
+
+**OpenRouter:** `OPENROUTER_API_KEY` must be set to check OpenRouter; otherwise `openrouter` is HOLD. Set it only for the `capacity-check` command (`OPENROUTER_API_KEY=... small-graph capacity-check`), not in a shell profile, because `small-graph run` passes its environment to the agents it starts.
+
+**Claude:** the claude reading comes from `claude.json` in the folder:
+
+```json
+{"ts": <epoch seconds>, "rate_limits": <the rate_limits object Claude Code passes to a status line>}
+```
+
+Refresh it within 30 minutes, for example from a Claude Code status line script; an older or missing reading makes `claude` HOLD.
+
 ### Try the demo
 
 The demo is a seed .NET workspace with a `Slug.From` Intent. Copy it first, because the Run changes the workspace.

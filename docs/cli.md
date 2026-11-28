@@ -38,6 +38,26 @@ The final line is one of `Run <id> completed: pass`, `Run <id> ended: fail at <A
 | 3 | Invalid usage, invalid Flow, or missing inputs. Validated **before** any Run record is created. |
 | 130 | Interrupted (Ctrl+C or SIGTERM): the child process tree is killed, the interruption is recorded. |
 
+## capacity-check
+
+```
+small-graph capacity-check [--dir <dir>]
+```
+
+| Option | Required | Meaning |
+| --- | --- | --- |
+| `--dir` | no | Folder holding `policy.md` and `claude.json`. Default `$SMALL_GRAPH_HOME/capacity`. |
+
+Prints exactly three lines to stdout, in the order `claude`, `codex`, `openrouter`, each `OK|HOLD <sub> <reason> margin=<m>`. If `policy.md` is missing or invalid, all three are `HOLD <sub> policy unusable: <dir>/policy.md: <why> margin=n/a`. Readings: `claude` from `<dir>/claude.json`, `codex` from `codex app-server`, `openrouter` from the OpenRouter credits API using `OPENROUTER_API_KEY`. See the README's Capacity check section for setup.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | All three are OK. |
+| 1 | At least one is HOLD. |
+| 3 | Invalid usage: unknown option, `--dir` without a value, or no `--dir` and `SMALL_GRAPH_HOME` not set (`error: …` and the usage text on stderr). |
+
+Callers treat any non-zero exit as HOLD.
+
 ## Flow schema
 
 ```yaml
