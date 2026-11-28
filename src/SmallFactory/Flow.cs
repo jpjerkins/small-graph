@@ -34,6 +34,7 @@ public sealed class StepDoc
 public static class FlowLoader
 {
     public const string CheckTests = "CheckTests";
+    public const string CommitPush = "CommitPush";
 
     public static Flow Load(string path)
     {
@@ -85,7 +86,13 @@ public static class FlowLoader
                 if (rate is < 0 or > 1) throw new InvalidFlowException($"{at} ({action}): min_line_rate must be between 0 and 1");
                 steps.Add(new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, s.CoverageDir, rate));
             }
-            else throw new InvalidFlowException($"{at}: unknown action '{action}' (agentic Actions start with '/'; the only deterministic Action is {CheckTests})");
+            else if (action == CommitPush)
+            {
+                if (s.Command != null || s.CoverageDir != null || s.MinLineRate != null)
+                    throw new InvalidFlowException($"{at} ({action}): command, coverage_dir and min_line_rate are only valid for {CheckTests}");
+                steps.Add(new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 5), null, null, null, 0));
+            }
+            else throw new InvalidFlowException($"{at}: unknown action '{action}' (agentic Actions start with '/'; the deterministic Actions are {CheckTests} and {CommitPush})");
         }
         return new Flow(doc.Name, path, steps);
     }

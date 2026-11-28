@@ -75,12 +75,12 @@ steps:
 | Step field | Applies to | Meaning |
 | --- | --- | --- |
 | `action` | all, required | Action name. Unique within the Flow. |
-| `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`). |
+| `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`), 5 (`CommitPush`). |
 | `command` | `CheckTests`, required | Shell command run with `/bin/sh -c` in the workspace. |
 | `coverage_dir` | `CheckTests`, required | Workspace-relative directory searched (recursively) for `*.cobertura.xml`. Deleted before the command runs, so a stale report can never pass. |
 | `min_line_rate` | `CheckTests`, required | 0 to 1. |
 
-Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests` is the only deterministic Action. Anything else is invalid. Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
+Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests` and `CommitPush` are the only deterministic Actions. Anything else is invalid. Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
 
 ## Run directory
 
@@ -94,6 +94,7 @@ Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/acti
     result.md                   Outcome/summary or failure reason (+ details)
     # agentic:       prompt.md, harness-output.json, stderr.txt
     # CheckTests:    command-output.txt, coverage.cobertura.xml
+    # CommitPush:    command-output.txt
 ```
 
 ### Intent integrity
@@ -161,6 +162,16 @@ At Run start the workspace is snapshotted (relative path to sha256). Before each
 | cannot start, or timeout | Failed (Runner failure) |
 
 The shipped Flow uses **0.80 line rate**: the common "good enough" bar, high enough that a test suite which skips whole behaviors is caught, and low enough not to push the agent toward coverage-padding tests. Cobertura is what `coverlet.collector` emits, so no extra tooling is needed. Line rate rather than branch rate because it is the simpler, more stable measure. This is a first value, to be revisited from Run evidence.
+
+## CommitPush
+
+`CommitPush` is a deterministic Action with no agent. Put it **last** in a Flow: the engine stops at the first Job that does not pass, so it only runs when every earlier Job passed. It takes only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are only valid for `CheckTests`. Start the Run from a **clean** tree, because everything changed in the workspace is committed, including changes that existed before the Run.
+
+- **Stages** every added, modified and deleted file git does not ignore, then makes one commit. Anything under `.small-graph/` or `.small-graph-coverage/` is never committed, even when `.gitignore` omits them.
+- **Message:** line 1 is the text after `# Intent: ` on the Intent's title line; then a blank line; the Intent text up to its first `## ` heading, trimmed; a blank line; `Run: <run id>`.
+- **Push:** plain `git push` in the workspace (no force, remote, branch or `--set-upstream`). With nothing to stage there is no commit, and the push still runs.
+- **Outcomes:** `pass` when the push exits 0, with the short hash (or `nothing to commit`) as summary. `fail` when the workspace is not a git repository, the Intent has no title line, the commit fails, or the push fails. Timeout or cancellation is reported as for `CheckTests`.
+- Every git command and its output go to `command-output.txt`.
 
 ## Harness: Claude Code
 

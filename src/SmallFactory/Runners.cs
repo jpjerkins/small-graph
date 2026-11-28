@@ -98,12 +98,13 @@ public sealed class AgenticRunner(string harness) : IRunner
         """;
 }
 
-/// <summary>Runs CheckTests: the shell command, then a line-coverage threshold on the cobertura report.</summary>
+/// <summary>Runs deterministic Actions. CheckTests: the shell command, then a line-coverage threshold on the cobertura report.</summary>
 public sealed class DeterministicRunner : IRunner
 {
     public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
     {
         var step = c.Step;
+        if (step.Action == FlowLoader.CommitPush) return await CommitPush.RunAsync(c, ct);
         var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
         if (Directory.Exists(covDir)) Directory.Delete(covDir, true);
 
