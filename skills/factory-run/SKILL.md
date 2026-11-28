@@ -7,7 +7,7 @@ description: Start a small-factory Run on an Intent and report its result. Use o
 
 Arguments: `<intent path> [workspace]`. Workspace defaults to the session's current directory. Accept `--flow <path>` and `--runs-dir <path>` overrides if the owner gives them. Resolve every path to absolute.
 
-Reference for the CLI (options, run dir, Journal events): `/Users/phil/dev/small-factory/docs/cli.md`.
+Reference for the CLI (options, run dir, Journal events): `~/dev/small-factory/docs/cli.md`.
 
 ## 1. Preflight
 
@@ -18,10 +18,10 @@ Reference for the CLI (options, run dir, Journal events): `/Users/phil/dev/small
 
 ## 2. Start
 
-Command: `small-factory` if `command -v small-factory` finds it, else `dotnet run --project /Users/phil/dev/small-factory/src/SmallFactory --`.
+Command: `small-factory` if `command -v small-factory` finds it, else `dotnet run --project ~/dev/small-factory/src/SmallFactory --`.
 
 ```
-<cmd> run --flow <flow, default /Users/phil/dev/small-factory/flows/initial.yaml> \
+<cmd> run --flow <flow, default ~/dev/small-factory/flows/initial.yaml> \
   --intent <abs intent> --workspace <abs workspace> [--runs-dir <abs dir>]
 ```
 
