@@ -151,9 +151,11 @@ Exact invocation (no shell; arguments are passed as an argument list; cwd = work
 ```
 claude -p <prompt> --output-format json \
   --json-schema '{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"}},"required":["outcome","summary"],"additionalProperties":false}' \
-  --no-session-persistence --permission-mode acceptEdits \
+  --permission-mode acceptEdits \
   --allowedTools Bash Read Edit Write Glob Grep
 ```
+
+The session is kept, so a Job's full transcript is in `~/.claude/projects/<workspace-slug>/<session_id>.jsonl`; the `session_id` is in the Job's `harness.result` journal event.
 
 The prompt is the Action's Markdown file plus a fixed `## Run context` section (Intent copy path, workspace, `changes.md` path, evidence directory, and the instruction that the final answer is the structured Outcome). stdout is a single JSON object, e.g. `{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"...","total_cost_usd":0.21,"result":"...","structured_output":{"outcome":"pass","summary":"..."}}`.
 

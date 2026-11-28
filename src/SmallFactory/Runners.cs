@@ -41,7 +41,7 @@ public sealed class AgenticRunner(string harness) : IRunner
         File.WriteAllText(Path.Combine(c.JobDir, "prompt.md"), prompt);
 
         var psi = new ProcessStartInfo(harness) { WorkingDirectory = c.Workspace };
-        foreach (var a in new[] { "-p", prompt, "--output-format", "json", "--json-schema", Schema, "--no-session-persistence",
+        foreach (var a in new[] { "-p", prompt, "--output-format", "json", "--json-schema", Schema,
                      "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "Read", "Edit", "Write", "Glob", "Grep" })
             psi.ArgumentList.Add(a);
 
