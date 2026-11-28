@@ -29,7 +29,9 @@ ln -s "$PWD/skills/intent"      ~/.claude/skills/intent       # /intent
 ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
 ```
 
-- **Install location:** `install.sh` publishes to `~/.local/share/small-graph` and links `~/.local/bin/small-graph`, which must be on your `PATH`. Override with `PREFIX=...` and `BIN_DIR=...`.
+- **Install location:** `install.sh` publishes to `~/.local/share/small-graph` and writes `~/.local/bin/small-graph`, which must be on your `PATH`. Override with `PREFIX=...` and `BIN_DIR=...`.
+- **The wrapper:** `~/.local/bin/small-graph` is a small shell script, not a link. It sets `SMALL_GRAPH_HOME` to the repo you installed from (unless it is already set) and runs the published binary with your arguments. `capacity-check` uses `SMALL_GRAPH_HOME` to find `capacity/`.
+- **Other clones:** a clone anywhere else works after running its own `scripts/install.sh`; the wrapper then points at that clone. If you move the repo, re-run `install.sh`.
 - **Updating:** after `git pull`, re-run `install.sh`. The skills are symlinks, so they update with the pull.
 - **Removing:** `rm -rf ~/.local/share/small-graph ~/.local/bin/small-graph ~/.claude/skills/intent ~/.claude/skills/factory-run`.
 - **Location matters:** the skills expect the repo at `~/dev/small-graph`.
