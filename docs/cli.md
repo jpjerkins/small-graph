@@ -46,9 +46,9 @@ small-graph capacity-check [--dir <dir>]
 
 | Option | Required | Meaning |
 | --- | --- | --- |
-| `--dir` | no | Folder holding `policy.md` and `claude.json`. Default `$SMALL_GRAPH_HOME/capacity`. |
+| `--dir` | no | Folder holding only `policy.md`. Default `$SMALL_GRAPH_HOME/capacity`. |
 
-Prints exactly three lines to stdout, in the order `claude`, `codex`, `openrouter`, each `OK|HOLD <sub> <reason> margin=<m>`. If `policy.md` is missing or invalid, all three are `HOLD <sub> policy unusable: <dir>/policy.md: <why> margin=n/a`. Readings: `claude` from `<dir>/claude.json`, `codex` from `codex app-server`, `openrouter` from the OpenRouter credits API using `OPENROUTER_API_KEY`. See the README's Capacity check section for setup.
+Prints exactly three lines to stdout, in the order `claude`, `codex`, `openrouter`, each `OK|HOLD <sub> <reason> margin=<m>`. If `policy.md` is missing or invalid, all three are `HOLD <sub> policy unusable: <dir>/policy.md: <why> margin=n/a`. Readings: `claude` from one short `claude -p` call (Haiku, under $0.01 each time; needs `claude` on `PATH`, logged in with a Pro/Max subscription), `codex` from `codex app-server`, `openrouter` from the OpenRouter credits API using `OPENROUTER_API_KEY`. See the README's Capacity check section for setup.
 
 | Code | Meaning |
 | --- | --- |

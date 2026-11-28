@@ -109,13 +109,7 @@ Treat **any non-zero exit as HOLD**: start no new autonomous work, and re-check 
 
 **OpenRouter:** `OPENROUTER_API_KEY` must be set to check OpenRouter; otherwise `openrouter` is HOLD. Set it only for the `capacity-check` command (`OPENROUTER_API_KEY=... small-graph capacity-check`), not in a shell profile, because `small-graph run` passes its environment to the agents it starts.
 
-**Claude:** the claude reading comes from `claude.json` in the folder:
-
-```json
-{"ts": <epoch seconds>, "rate_limits": <the rate_limits object Claude Code passes to a status line>}
-```
-
-Refresh it within 30 minutes, for example from a Claude Code status line script; an older or missing reading makes `claude` HOLD.
+**Claude:** the claude reading comes from one short `claude -p` call (Haiku, under $0.01 each time). It needs `claude` on your `PATH`, logged in with a Pro/Max subscription. `--dir` holds only `policy.md`.
 
 ### Try the demo
 

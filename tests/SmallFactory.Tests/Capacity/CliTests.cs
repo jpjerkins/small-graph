@@ -74,4 +74,32 @@ public class CliTests
         var (_, stdout, _) = await Cli("capacity-check", "--dir", d.Path);
         Assert.Contains($"{d.Path}/policy.md", stdout);
     }
+
+    [Fact]
+    public async Task ClaudeIsReadFromAClaudeProbeOnPathNotFromClaudeJson()
+    {
+        using var env = new TestEnv();
+        var reset = DateTimeOffset.UtcNow.AddDays(3).ToUnixTimeSeconds();
+        var line = ClaudeReaderTests.Both.Replace("1796281200", reset.ToString());
+        env.Script("claude", $"echo '{line}'");
+        using var _ = new EnvVar("PATH", env.Root + ":" + Environment.GetEnvironmentVariable("PATH"));
+        using var d = new CapDir(Example());
+        var (_, stdout, stderr) = await Cli("capacity-check", "--dir", d.Path);
+        Assert.Equal("", stderr);
+        var claude = stdout.Split('\n')[0];
+        Assert.DoesNotContain("unreadable", claude);
+        Assert.Contains("7d 10%", claude);
+    }
+
+    [Fact]
+    public async Task FailingClaudeProbeHoldsClaude()
+    {
+        using var env = new TestEnv();
+        env.Script("claude", "exit 1");
+        using var _ = new EnvVar("PATH", env.Root + ":" + Environment.GetEnvironmentVariable("PATH"));
+        using var d = new CapDir(Example());
+        var (code, stdout, _) = await Cli("capacity-check", "--dir", d.Path);
+        Assert.Equal(1, code);
+        Assert.StartsWith("HOLD claude unreadable", stdout);
+    }
 }

@@ -67,7 +67,7 @@ public static class Cli
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         var readers = new Dictionary<string, Func<DateTimeOffset, Task<Reading>>>
         {
-            ["claude"] = _ => ClaudeReader.ReadAsync(Path.Combine(dir, "claude.json")),
+            ["claude"] = n => ClaudeReader.ReadAsync("claude", n, TimeSpan.FromSeconds(30)),
             ["codex"] = n => CodexReader.ReadAsync("codex", n, TimeSpan.FromSeconds(30)),
             ["openrouter"] = n => OpenRouterReader.ReadAsync(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"), n),
         };

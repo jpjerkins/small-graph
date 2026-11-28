@@ -4,49 +4,149 @@ namespace SmallFactory.Tests.Capacity;
 
 public class ClaudeReaderTests
 {
-    private static async Task<string> Write(CapDir d, string json)
+    internal const string Both = """{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.12,"resetsAt":1795917000},"seven_day":{"utilization":0.1,"resetsAt":1796281200}}}}""";
+    private const string NoFive = """{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.1,"resetsAt":1796281200}}}}""";
+    private static readonly DateTimeOffset Now = new(2026, 11, 2, 10, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Ten = TimeSpan.FromSeconds(10);
+
+    /// <summary>A fake `claude` that records how it was run, then runs <paramref name="body"/>.</summary>
+    internal sealed class Fake : IDisposable
     {
-        var p = Path.Combine(d.Path, "claude.json");
-        await File.WriteAllTextAsync(p, json);
-        return p;
+        public TestEnv Env { get; } = new();
+        public string Exe { get; }
+        private string F(string n) => Path.Combine(Env.Root, n);
+        public string Args => F("args"); public string Cwd => F("cwd"); public string Listing => F("listing");
+        public string Key => F("key"); public string Count => F("count"); public string Child => F("child");
+
+        public Fake(string body)
+        {
+            Exe = Env.Script("claude", """
+                echo x >> '@COUNT@'
+                printf '%s\n' "$@" > '@ARGS@'
+                pwd > '@CWD@'
+                ls -A | wc -l > '@LIST@'
+                echo "${OPENROUTER_API_KEY-unset}" > '@KEY@'
+                @BODY@
+                """.Replace("@COUNT@", Count).Replace("@ARGS@", Args).Replace("@CWD@", Cwd).Replace("@LIST@", Listing).Replace("@KEY@", Key).Replace("@BODY@", body));
+        }
+
+        public static Fake Printing(params string[] lines) => new(string.Join("\n", lines.Select(l => "echo '" + l + "'")));
+        public void Dispose() => Env.Dispose();
     }
 
+    private static Task<Reading> Read(Fake f, TimeSpan? timeout = null) => ClaudeReader.ReadAsync(f.Exe, Now, timeout ?? Ten);
+
     [Fact]
-    public async Task ReadsUsage()
+    public async Task ReadsBothWindowsAsPercentAndTakenIsNow()
     {
-        using var d = new CapDir(null);
-        var p = await Write(d, """{"ts": 1793000000, "rate_limits": {"five_hour": {"used_percentage": 12.5}, "seven_day": {"used_percentage": 34, "resets_at": 1793400000}}}""");
-        var u = Assert.IsType<Usage>(await ClaudeReader.ReadAsync(p));
-        Assert.Equal(new Usage(12.5, 34, DateTimeOffset.FromUnixTimeSeconds(1793400000), DateTimeOffset.FromUnixTimeSeconds(1793000000)), u);
+        using var f = Fake.Printing(Both);
+        Assert.Equal(new Usage(12, 10, DateTimeOffset.FromUnixTimeSeconds(1796281200), Now), await Read(f));
     }
 
     [Fact]
     public async Task MissingFiveHourMeansZero()
     {
-        using var d = new CapDir(null);
-        var p = await Write(d, """{"ts": 1793000000, "rate_limits": {"seven_day": {"used_percentage": 34, "resets_at": 1793400000}}}""");
-        Assert.Equal(0, Assert.IsType<Usage>(await ClaudeReader.ReadAsync(p)).FiveHour);
-    }
-
-    [Theory]
-    [InlineData("not json")]
-    [InlineData("")]
-    [InlineData("""{"rate_limits": {"seven_day": {"used_percentage": 34, "resets_at": 1793400000}}}""")]
-    [InlineData("""{"ts": 1793000000, "rate_limits": {"five_hour": {"used_percentage": 1}}}""")]
-    [InlineData("""{"ts": 1793000000}""")]
-    [InlineData("""{"ts": 1793000000, "rate_limits": {"five_hour": {"used_percentage": "x"}, "seven_day": {"used_percentage": 34, "resets_at": 1793400000}}}""")]
-    [InlineData("""{"ts": 1793000000, "rate_limits": {"five_hour": 5, "seven_day": {"used_percentage": 34, "resets_at": 1793400000}}}""")]
-    public async Task MalformedFileIsUnreadable(string json)
-    {
-        using var d = new CapDir(null);
-        var p = await Write(d, json);
-        await Assert.ThrowsAsync<UnreadableException>(() => ClaudeReader.ReadAsync(p));
+        using var f = Fake.Printing(NoFive);
+        Assert.Equal(new Usage(0, 10, DateTimeOffset.FromUnixTimeSeconds(1796281200), Now), await Read(f));
     }
 
     [Fact]
-    public async Task MissingFileIsUnreadable()
+    public async Task UsesFirstRateLimitEventAndIgnoresOtherAndNonJsonLines()
     {
-        using var d = new CapDir(null);
-        await Assert.ThrowsAsync<UnreadableException>(() => ClaudeReader.ReadAsync(Path.Combine(d.Path, "claude.json")));
+        var later = Both.Replace("0.12", "0.99");
+        using var f = Fake.Printing("not json at all", "{\"type\":\"system\"}", "[1,2]", "42", Both, later, "{\"type\":\"result\"}");
+        Assert.Equal(12, Assert.IsType<Usage>(await Read(f)).FiveHour);
+    }
+
+    [Fact]
+    public async Task StartsClaudeOnceWithTheProbeArguments()
+    {
+        using var f = Fake.Printing(Both);
+        await Read(f);
+        Assert.Single(File.ReadAllLines(f.Count));
+        var a = File.ReadAllText(f.Args).Split('\n')[..^1];
+        Assert.Equal("-p", a[0]);
+        Assert.NotEmpty(a[1]);
+        Assert.Equal(["--model", "haiku", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+            "--tools", "", "--strict-mcp-config", "--setting-sources", ""], a[2..]);
+    }
+
+    [Fact]
+    public async Task RunsInAnEmptyTempDirectoryThatIsGoneAfterwards()
+    {
+        using var f = Fake.Printing(Both);
+        await Read(f);
+        var cwd = File.ReadAllText(f.Cwd).Trim();
+        Assert.NotEqual(Directory.GetCurrentDirectory(), cwd);
+        Assert.StartsWith(Path.GetTempPath().TrimEnd('/'), Path.GetFullPath(cwd));
+        Assert.Equal("0", File.ReadAllText(f.Listing).Trim());
+        Assert.False(Directory.Exists(cwd));
+    }
+
+    [Fact]
+    public async Task TempDirectoryIsGoneAfterAFailureToo()
+    {
+        using var f = new Fake("exit 3");
+        await Assert.ThrowsAsync<UnreadableException>(() => Read(f));
+        Assert.False(Directory.Exists(File.ReadAllText(f.Cwd).Trim()));
+    }
+
+    [Fact]
+    public async Task RemovesOpenRouterKeyFromChildEnvironment()
+    {
+        using var _ = new EnvVar("OPENROUTER_API_KEY", "sk-secret");
+        using var f = Fake.Printing(Both);
+        await Read(f);
+        Assert.Equal("unset", File.ReadAllText(f.Key).Trim());
+    }
+
+    [Fact]
+    public async Task CannotStartIsUnreadable()
+    {
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => ClaudeReader.ReadAsync("/no/such/claude-xyz", Now, Ten));
+        Assert.Contains("claude-xyz", e.Message);
+    }
+
+    [Fact]
+    public async Task NonZeroExitIsUnreadableAndSaysTheCode()
+    {
+        using var f = new Fake("echo '" + Both + "'; exit 3");
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => Read(f));
+        Assert.Contains("3", e.Message);
+    }
+
+    [Fact]
+    public async Task NotExitingWithinTimeoutIsUnreadableAndTheProcessTreeIsKilled()
+    {
+        using var f = new Fake("sleep 60 &\necho $! > \"$(dirname \"$0\")/child\"\nwait");
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => ClaudeReader.ReadAsync(f.Exe, Now, TimeSpan.FromSeconds(1)));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
+        Assert.NotEmpty(e.Message);
+        var pid = int.Parse(File.ReadAllText(f.Child).Trim());
+        for (var i = 0; i < 40 && TestEnv.IsAlive(pid); i++) await Task.Delay(100);
+        Assert.False(TestEnv.IsAlive(pid), "child of claude was left running");
+    }
+
+    [Fact]
+    public async Task NoRateLimitEventIsUnreadable()
+    {
+        using var f = Fake.Printing("{\"type\":\"system\"}", "{\"type\":\"result\"}");
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => Read(f));
+        Assert.Contains("rate_limit_event", e.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.1,"resetsAt":1}}}}""")]
+    [InlineData("""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"resetsAt":1796281200}}}}""")]
+    [InlineData("""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":"x","resetsAt":1796281200}}}}""")]
+    [InlineData("""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.1}}}}""")]
+    [InlineData("""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"seven_day":{"utilization":0.1,"resetsAt":"soon"}}}}""")]
+    [InlineData("""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{}}}""")]
+    [InlineData("""{"type":"rate_limit_event"}""")]
+    public async Task MalformedEventIsUnreadable(string line)
+    {
+        using var f = Fake.Printing(line);
+        await Assert.ThrowsAsync<UnreadableException>(() => Read(f));
     }
 }

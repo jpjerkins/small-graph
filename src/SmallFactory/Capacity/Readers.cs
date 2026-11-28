@@ -6,22 +6,47 @@ namespace SmallFactory.Capacity;
 
 public static class ClaudeReader
 {
-    public static async Task<Reading> ReadAsync(string path)
+    public static async Task<Reading> ReadAsync(string claudeExecutable, DateTimeOffset now, TimeSpan timeout)
     {
+        var dir = Directory.CreateTempSubdirectory("capacity-claude-");
         try
         {
-            using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path));
-            var root = doc.RootElement;
-            var seven = root.GetProperty("rate_limits").GetProperty("seven_day");
-            var five = root.GetProperty("rate_limits").TryGetProperty("five_hour", out var f) ? f.GetProperty("used_percentage").GetDouble() : 0;
-            return new Usage(five, seven.GetProperty("used_percentage").GetDouble(),
-                DateTimeOffset.FromUnixTimeSeconds(seven.GetProperty("resets_at").GetInt64()),
-                DateTimeOffset.FromUnixTimeSeconds(root.GetProperty("ts").GetInt64()));
+            var psi = new ProcessStartInfo(claudeExecutable) { WorkingDirectory = dir.FullName };
+            foreach (var a in new[] { "-p", "Reply with: ok", "--model", "haiku", "--output-format", "stream-json", "--verbose",
+                "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "" })
+                psi.ArgumentList.Add(a);
+            psi.Environment.Remove("OPENROUTER_API_KEY");
+            var r = await Proc.RunAsync(psi, timeout, CancellationToken.None);
+            switch (r.Status)
+            {
+                case ProcStatus.NotStarted: throw new UnreadableException($"cannot start {claudeExecutable}: {r.Error}");
+                case ProcStatus.TimedOut: throw new UnreadableException($"claude did not exit within {timeout.TotalSeconds:0} s");
+            }
+            if (r.ExitCode != 0) throw new UnreadableException($"claude exited with code {r.ExitCode}");
+            return Parse(r.Stdout, now);
         }
-        catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException or UnauthorizedAccessException)
+        finally { dir.Delete(true); }
+    }
+
+    private static Usage Parse(string stdout, DateTimeOffset now)
+    {
+        foreach (var line in stdout.Split('\n'))
         {
-            throw new UnreadableException($"{path}: {e.Message}");
+            JsonElement e;
+            try { e = JsonDocument.Parse(line).RootElement; } catch (JsonException) { continue; }
+            if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty("type", out var t) || t.ValueKind != JsonValueKind.String || t.GetString() != "rate_limit_event") continue;
+            try
+            {
+                var w = e.GetProperty("rate_limit_info").GetProperty("unifiedWindows");
+                var five = w.TryGetProperty("five_hour", out var f) ? f.GetProperty("utilization").GetDouble() * 100 : 0;
+                var seven = w.GetProperty("seven_day");
+                return new Usage(five, seven.GetProperty("utilization").GetDouble() * 100,
+                    DateTimeOffset.FromUnixTimeSeconds(seven.GetProperty("resetsAt").GetInt64()), now);
+            }
+            catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
+            { throw new UnreadableException($"unexpected rate_limit_event: {ex.Message}"); }
         }
+        throw new UnreadableException("claude printed no rate_limit_event");
     }
 }
 
