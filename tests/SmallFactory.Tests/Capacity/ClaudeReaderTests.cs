@@ -71,14 +71,28 @@ public class ClaudeReaderTests
             "--tools", "", "--strict-mcp-config", "--setting-sources", ""], a[2..]);
     }
 
-    [Fact]
-    public async Task RunsInAnEmptyTempDirectoryThatIsGoneAfterwards()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunsInAnEmptyTempDirectoryThatIsGoneAfterwards(bool useSymlink)
     {
-        using var f = Fake.Printing(Both);
+        // Compare directory identity while the child is running. TMPDIR may contain symlinks.
+        using var f = new Fake($$"""
+            expected_temp_root=$(cat "$(dirname "$0")/expected-temp-root")
+            test .. -ef "$expected_temp_root" || exit 42
+            echo '{{Both}}'
+            """);
+        var expectedTempRoot = Path.GetTempPath();
+        if (useSymlink)
+        {
+            var alias = Path.Combine(f.Env.Root, "temp-root-alias");
+            Directory.CreateSymbolicLink(alias, expectedTempRoot);
+            expectedTempRoot = alias;
+        }
+        File.WriteAllText(Path.Combine(f.Env.Root, "expected-temp-root"), expectedTempRoot);
         await Read(f);
         var cwd = File.ReadAllText(f.Cwd).Trim();
         Assert.NotEqual(Directory.GetCurrentDirectory(), cwd);
-        Assert.StartsWith(Path.GetTempPath().TrimEnd('/'), Path.GetFullPath(cwd));
         Assert.Equal("0", File.ReadAllText(f.Listing).Trim());
         Assert.False(Directory.Exists(cwd));
     }
