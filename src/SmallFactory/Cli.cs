@@ -77,7 +77,7 @@ public static class Cli
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         if (!close)
         {
-            foreach (var l in Loops.Outstanding(runsDir)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason}");
+            foreach (var l in Loops.Outstanding(runsDir)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason.ReplaceLineEndings(" ")}");
             return 0;
         }
         if (!opts.TryGetValue("--disposition", out var disposition) || string.IsNullOrWhiteSpace(disposition))

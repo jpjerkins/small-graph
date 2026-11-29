@@ -43,7 +43,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
             run.Save(yamlPath);
             var unsuccessful = status == ExecStatus.Failed || outcome == Outcome.Fail;
             journal.Write($"run.{run.Status}", ("outcome", run.Outcome), ("failed_at", failedAt), ("reason", reason),
-                ("loop_id", unsuccessful ? Loops.IdFor(id) : null), ("loop_owner", unsuccessful ? "operator" : null),
+                ("run", id), ("loop_id", unsuccessful ? Loops.IdFor(id) : null), ("loop_owner", unsuccessful ? "operator" : null),
                 ("loop_job", unsuccessful ? job?.Id : null), ("loop_evidence", unsuccessful ? job?.Evidence : null));
             return new RunResult(id, status, outcome, failedAt, reason);
         }

@@ -34,6 +34,8 @@ public class OpenLoopTests
 
         var terminal = JournalLines(env.RunDir)[^1];
         Assert.Contains("run.completed", terminal);
+        using var entry = System.Text.Json.JsonDocument.Parse(terminal);
+        Assert.Equal(Path.GetFileName(env.RunDir), entry.RootElement.GetProperty("run").GetString());
         Assert.Contains("operator", terminal);
         Assert.Contains("3-checktests", terminal);
         Assert.Contains("jobs/3-checktests", terminal);
@@ -49,13 +51,14 @@ public class OpenLoopTests
     public async Task RunnerFailure_OpensOneLoop()
     {
         using var env = new TestEnv();
-        env.Harness = env.Script("h.sh", "echo kaboom >&2\nexit 7");
+        env.Harness = env.Script("h.sh", "printf 'kaboom\\nmore details\\n' >&2\nexit 7");
         Assert.Equal(2, (await env.RunAsync()).Code);
 
         Assert.Contains("operator", JournalLines(env.RunDir)[^1]);
         var line = Assert.Single(await ListAsync(env.RunsDir));
         Assert.Contains("operator", line);
         Assert.Contains("exit code 7", line);
+        Assert.Contains("kaboom more details", line);
     }
 
     [Fact]
