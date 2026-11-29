@@ -9,12 +9,16 @@ public static class Cli
 
         Usage: small-graph capacity-check [--dir <dir>]   (dir defaults to $SMALL_GRAPH_HOME/capacity)
 
+        Usage: small-graph loops list [--runs-dir <dir>]
+               small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
+
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
 
     public static async Task<int> RunAsync(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
     {
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
+        if (args.Length > 0 && args[0] == "loops") return LoopsCommand(args, @out, err);
         if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
         var opts = new Dictionary<string, string>();
         if (args.Length == 0 || args[0] != "run") return Usage3(err, args.Length == 0 ? "missing command" : $"unknown command '{args[0]}'");
@@ -55,6 +59,33 @@ public static class Cli
                 err.WriteLine($"error: Runner failure at {result.FailedAt}: {result.Reason}");
                 return 2;
         }
+    }
+
+    private static int LoopsCommand(string[] args, TextWriter @out, TextWriter err)
+    {
+        if (args.Length < 2 || args[1] is not ("list" or "close")) return Usage3(err, "loops needs 'list' or 'close'");
+        var close = args[1] == "close";
+        var start = close ? 3 : 2;
+        if (close && (args.Length < 3 || args[2].StartsWith("--"))) return Usage3(err, "loops close needs a loop id");
+        var opts = new Dictionary<string, string>();
+        for (var i = start; i < args.Length; i += 2)
+        {
+            if (args[i] is not ("--runs-dir" or "--disposition" or "--evidence") || (!close && args[i] != "--runs-dir")) return Usage3(err, $"unknown option '{args[i]}'");
+            if (i + 1 >= args.Length) return Usage3(err, $"option {args[i]} needs a value");
+            opts[args[i]] = args[i + 1];
+        }
+        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
+        if (!close)
+        {
+            foreach (var l in Loops.Outstanding(runsDir)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason}");
+            return 0;
+        }
+        if (!opts.TryGetValue("--disposition", out var disposition) || string.IsNullOrWhiteSpace(disposition))
+        { err.WriteLine("error: --disposition must not be blank"); return 3; }
+        if (Loops.Close(runsDir, args[2], disposition, opts.GetValueOrDefault("--evidence")) is not { } closed)
+        { err.WriteLine($"error: no outstanding loop '{args[2]}'"); return 1; }
+        @out.WriteLine($"Closed loop {closed}");
+        return 0;
     }
 
     private static async Task<int> CapacityAsync(string[] args, TextWriter @out, TextWriter err)

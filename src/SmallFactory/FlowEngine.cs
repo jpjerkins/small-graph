@@ -37,11 +37,14 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         journal.Write("run.started", ("run", id), ("flow", flow.Path), ("intent_sha256", intentHash), ("workspace", workspace));
         progress.WriteLine($"Run {id} started → {runDir}");
 
-        RunResult Finish(ExecStatus status, Outcome? outcome, string? failedAt, string? reason)
+        RunResult Finish(ExecStatus status, Outcome? outcome, string? failedAt, string? reason, JobRecord? job = null)
         {
             run.Status = Lower(status); run.Outcome = outcome is { } o ? Lower(o) : null; run.Reason = reason; run.Ended = Now();
             run.Save(yamlPath);
-            journal.Write($"run.{run.Status}", ("outcome", run.Outcome), ("failed_at", failedAt), ("reason", reason));
+            var unsuccessful = status == ExecStatus.Failed || outcome == Outcome.Fail;
+            journal.Write($"run.{run.Status}", ("outcome", run.Outcome), ("failed_at", failedAt), ("reason", reason),
+                ("loop_id", unsuccessful ? Loops.IdFor(id) : null), ("loop_owner", unsuccessful ? "operator" : null),
+                ("loop_job", unsuccessful ? job?.Id : null), ("loop_evidence", unsuccessful ? job?.Evidence : null));
             return new RunResult(id, status, outcome, failedAt, reason);
         }
 
@@ -108,11 +111,11 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                         journal.Write("job.completed", ("job", jobId), ("outcome", job.Outcome), ("summary", text));
                         progress.WriteLine($"{tag} completed: {job.Outcome} in {took} — {text}");
                         if (outcome == Outcome.Pass) continue;
-                        return Finish(ExecStatus.Completed, Outcome.Fail, step.Action, text);
+                        return Finish(ExecStatus.Completed, Outcome.Fail, step.Action, text, job);
                     case ExecStatus.Failed:
                         journal.Write("job.failed", ("job", jobId), ("reason", text));
                         progress.WriteLine($"{tag} failed: {text}");
-                        return Finish(ExecStatus.Failed, null, step.Action, text);
+                        return Finish(ExecStatus.Failed, null, step.Action, text, job);
                     default:
                         journal.Write("job.interrupted", ("job", jobId));
                         progress.WriteLine($"{tag} interrupted");
@@ -126,7 +129,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
             // Never leave run.yaml saying "running" because of an engine-side error.
             var open = run.Jobs.LastOrDefault(j => j.Status == "running");
             if (open != null) { open.Status = "failed"; open.Reason = e.Message; open.Ended = Now(); }
-            return Finish(ExecStatus.Failed, null, open?.Action, e.Message);
+            return Finish(ExecStatus.Failed, null, open?.Action, e.Message, open ?? run.Jobs.LastOrDefault());
         }
     }
 }
