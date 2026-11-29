@@ -43,7 +43,7 @@ internal static class CommitPush
         var message = Message(c);
         if (message is null) return Fail($"Intent has no '{TitlePrefix}' title line");
 
-        if (await Git("add", "-A", "--", ".", ":(exclude).small-graph", ":(exclude).small-graph-coverage") is not { } add) return Finish(stop!);
+        if (await Git("add", "-A", "--", ".", ":(exclude,glob)[.]small-graph/**", ":(exclude,glob)[.]small-graph-coverage/**") is not { } add) return Finish(stop!);
         if (add.ExitCode != 0) return Fail($"git add failed (exit {add.ExitCode})");
 
         if (await Git("diff", "--cached", "--quiet") is not { } diff) return Finish(stop!);

@@ -197,6 +197,65 @@ public class CommitPushRunnerTests
     }
 
     [Fact]
+    public async Task GeneratedDirsIgnoredByGitignore_StillCommitsAndPushesOrdinaryChange()
+    {
+        using var g = new GitEnv();
+        g.Write(".gitignore", ".small-graph/\n.small-graph-coverage/\n");
+        g.Write("real.txt", "r\n");
+        g.Write(".small-graph-coverage/cov.xml", "<x/>");
+        g.Write(".small-graph/extra/file.txt", "e\n");
+        var before = g.Commits();
+        var (r, output) = await g.RunAsync();
+        var d = GitEnv.Done(r);
+        Assert.True(d.Outcome.Equals(Outcome.Pass), d.Summary + "\n" + output);
+        Assert.Equal(before + 1, g.Commits());
+        Assert.Equal(g.Head(), GitEnv.Git(g.Remote, "rev-parse", "main").Trim());
+        var files = g.HeadFiles();
+        Assert.Contains(files, l => l.EndsWith("real.txt"));
+        Assert.DoesNotContain(files, l => l.Contains(".small-graph"));
+        Assert.Equal("", GitEnv.Git(g.Ws, "ls-files", ".small-graph", ".small-graph-coverage").Trim());
+        Assert.Contains("git push", output);
+    }
+
+    [Fact]
+    public async Task TrackedFilesInGeneratedDirs_UnstagedChangesStayOutOfCommit()
+    {
+        using var g = new GitEnv();
+        g.Write(".small-graph/tracked.txt", "1\n");
+        g.Write(".small-graph-coverage/tracked.xml", "<a/>");
+        GitEnv.Git(g.Ws, "add", "-f", ".small-graph/tracked.txt", ".small-graph-coverage/tracked.xml");
+        GitEnv.Git(g.Ws, "commit", "-q", "-m", "track generated");
+        GitEnv.Git(g.Ws, "push", "-q");
+        g.Write(".small-graph/tracked.txt", "2\n");
+        g.Write(".small-graph-coverage/tracked.xml", "<b/>");
+        g.Write("real.txt", "r\n");
+        var (r, _) = await g.RunAsync();
+        Assert.Equal(Outcome.Pass, GitEnv.Done(r).Outcome);
+        var files = g.HeadFiles();
+        Assert.Contains(files, l => l.EndsWith("real.txt"));
+        Assert.DoesNotContain(files, l => l.Contains(".small-graph"));
+    }
+
+    [Fact]
+    public async Task StagingFailure_FailsAndSkipsCommitAndPush()
+    {
+        using var g = new GitEnv();
+        g.Write("new.txt", "n\n");
+        g.Write(".git/index.lock", "");
+        var before = g.Commits();
+        var remoteBefore = GitEnv.Git(g.Remote, "rev-parse", "main").Trim();
+        var (r, output) = await g.RunAsync();
+        var d = GitEnv.Done(r);
+        Assert.Equal(Outcome.Fail, d.Outcome);
+        Assert.Contains("git add failed", d.Summary);
+        Assert.DoesNotContain("git commit", output);
+        Assert.DoesNotContain("git push", output);
+        File.Delete(Path.Combine(g.Ws, ".git", "index.lock"));
+        Assert.Equal(before, g.Commits());
+        Assert.Equal(remoteBefore, GitEnv.Git(g.Remote, "rev-parse", "main").Trim());
+    }
+
+    [Fact]
     public async Task OnlySmallGraphChanges_MeansNothingToCommit()
     {
         using var g = new GitEnv();
