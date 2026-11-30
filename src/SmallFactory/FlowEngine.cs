@@ -50,7 +50,9 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
 
         try
         {
-            var snapshot = WorkspaceSnapshot.Take(workspace, runsDir);
+            var original = WorkspaceSnapshot.Take(workspace, runsDir);
+            var snapshot = original;
+            var current = workspace; // pushd/popd: MoveToWorktree enters the worktree, MergeToMain returns
             for (var i = 0; i < flow.Steps.Count; i++)
             {
                 var step = flow.Steps[i];
@@ -76,7 +78,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 try
                 {
                     File.WriteAllText(changesPath, snapshot.ChangesNow().ToMarkdown());
-                    var ctx = new JobContext(step, jobId, jobDir, runDir, workspace, copy, changesPath, journal);
+                    var ctx = new JobContext(step, jobId, jobDir, runDir, step.Action == FlowLoader.MergeToMain ? workspace : current, copy, changesPath, journal);
                     result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { result = new Interrupted(); }
@@ -110,8 +112,16 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                     case ExecStatus.Completed:
                         journal.Write("job.completed", ("job", jobId), ("outcome", job.Outcome), ("summary", text));
                         progress.WriteLine($"{tag} completed: {job.Outcome} in {took} — {text}");
-                        if (outcome == Outcome.Pass) continue;
-                        return Finish(ExecStatus.Completed, Outcome.Fail, step.Action, text, job);
+                        if (outcome != Outcome.Pass) return Finish(ExecStatus.Completed, Outcome.Fail, step.Action, text, job);
+                        if (step.Action == FlowLoader.MoveToWorktree)
+                        {
+                            current = Path.GetFullPath(WorktreeActions.PathFor(workspace, id));
+                            run.Worktree = current;
+                            run.Save(yamlPath);
+                            snapshot = WorkspaceSnapshot.Take(current, runsDir);
+                        }
+                        else if (step.Action == FlowLoader.MergeToMain) { current = workspace; snapshot = original; }
+                        continue;
                     case ExecStatus.Failed:
                         journal.Write("job.failed", ("job", jobId), ("reason", text));
                         progress.WriteLine($"{tag} failed: {text}");

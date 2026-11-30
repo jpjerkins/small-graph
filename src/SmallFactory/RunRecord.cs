@@ -30,6 +30,7 @@ public sealed class RunRecord
     public string Flow { get; set; } = "";
     public IntentRef Intent { get; set; } = new();
     public string Workspace { get; set; } = "";
+    public string? Worktree { get; set; }
     public string Status { get; set; } = "running";
     public string? Outcome { get; set; }
     public string Started { get; set; } = "";

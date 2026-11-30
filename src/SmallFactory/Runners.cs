@@ -104,7 +104,14 @@ public sealed class DeterministicRunner : IRunner
     public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
     {
         var step = c.Step;
-        if (step.Action == FlowLoader.CommitPush) return await CommitPush.RunAsync(c, ct);
+        switch (step.Action)
+        {
+            case FlowLoader.Commit: return await GitActions.CommitAsync(c, ct);
+            case FlowLoader.Push: return await GitActions.PushAsync(c, ct);
+            case FlowLoader.MoveToWorktree: return await WorktreeActions.MoveAsync(c, ct);
+            case FlowLoader.MergeToMain: return await WorktreeActions.MergeAsync(c, ct);
+            case FlowLoader.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
+        }
         var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
         if (Directory.Exists(covDir)) Directory.Delete(covDir, true);
 

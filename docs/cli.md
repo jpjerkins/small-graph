@@ -75,12 +75,12 @@ steps:
 | Step field | Applies to | Meaning |
 | --- | --- | --- |
 | `action` | all, required | Action name. Unique within the Flow. |
-| `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`), 5 (`CommitPush`). |
+| `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`), 5 (`Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree`). |
 | `command` | `CheckTests`, required | Shell command run with `/bin/sh -c` in the workspace. |
 | `coverage_dir` | `CheckTests`, required | Workspace-relative directory searched (recursively) for `*.cobertura.xml`. Deleted before the command runs, so a stale report can never pass. |
 | `min_line_rate` | `CheckTests`, required | 0 to 1. |
 
-Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests` and `CommitPush` are the only deterministic Actions. Anything else is invalid. Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
+Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
 
 ## Run directory
 
@@ -94,7 +94,7 @@ Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/acti
     result.md                   Outcome/summary or failure reason (+ details)
     # agentic:       prompt.md, harness-output.json, stderr.txt
     # CheckTests:    command-output.txt, coverage.cobertura.xml
-    # CommitPush:    command-output.txt
+    # Commit, Push, MoveToWorktree, MergeToMain, CleanUpWorktree: command-output.txt
 ```
 
 ### Intent integrity
@@ -107,7 +107,8 @@ The sha256 of the original Intent is recorded at start. After **every** Job both
 id: 20261127T143000Z-1a2b
 flow: /abs/flows/code-change-v1.yaml
 intent: { path: /abs/intent.md, sha256: ... }
-workspace: /abs/workspace
+workspace: /abs/workspace   # always the original --workspace
+worktree: /abs/workspace/.small-graph/worktrees/<run id>   # only after MoveToWorktree passes; kept after cleanup
 status: running | completed | failed | interrupted   # Execution status
 outcome: pass | fail        # only when status is completed
 started: 2026-11-27T14:30:00.0000000+00:00
@@ -163,15 +164,39 @@ At Run start the workspace is snapshotted (relative path to sha256). Before each
 
 The shipped Flow uses **0.80 line rate**: the common "good enough" bar, high enough that a test suite which skips whole behaviors is caught, and low enough not to push the agent toward coverage-padding tests. Cobertura is what `coverlet.collector` emits, so no extra tooling is needed. Line rate rather than branch rate because it is the simpler, more stable measure. This is a first value, to be revisited from Run evidence.
 
-## CommitPush
+## Git Actions
 
-`CommitPush` is a deterministic Action with no agent. Put it **last** in a Flow: the engine stops at the first Job that does not pass, so it only runs when every earlier Job passed. It takes only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are only valid for `CheckTests`. Start the Run from a **clean** tree, because everything changed in the workspace is committed, including changes that existed before the Run.
+Deterministic Actions with no agent. They take only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are only valid for `CheckTests`. Each runs in the **current workspace** and writes `command-output.txt` (every git command and its output) and `result.md`. Timeout or cancellation is reported as for `CheckTests`.
+
+### Current workspace
+
+A Run starts in `--workspace`. After `MoveToWorktree` passes, every later Job (agentic and deterministic) runs in the worktree and the agent prompt's Workspace line shows it, like `pushd`. After `MergeToMain` passes the Run is back in the original workspace, like `popd`. `changes.md` describes the current workspace: in the worktree, changes since the worktree was created; back in the original, changes since Run start.
+
+### `Commit`
+
+Start from a **clean** tree, because everything changed in the workspace is committed, including changes that existed before the Run.
 
 - **Stages** every added, modified and deleted file git does not ignore, then makes one commit. Anything under `.small-graph/` or `.small-graph-coverage/` is never committed, even when `.gitignore` omits them.
 - **Message:** line 1 is the text after `# Intent: ` on the Intent's title line; then a blank line; the Intent text up to its first `## ` heading, trimmed; a blank line; `Run: <run id>`.
-- **Push:** plain `git push` in the workspace (no force, remote, branch or `--set-upstream`). With nothing to stage there is no commit, and the push still runs.
-- **Outcomes:** `pass` when the push exits 0, with the short hash (or `nothing to commit`) as summary. `fail` when the workspace is not a git repository, the Intent has no title line, the commit fails, or the push fails. Timeout or cancellation is reported as for `CheckTests`.
-- Every git command and its output go to `command-output.txt`.
+- **Outcomes:** `pass` with the short hash, or `nothing to commit`. `fail` when the workspace is not a git repository, the Intent has no title line, or add or commit fails.
+
+### `Push`
+
+Plain `git push` in the current workspace (no force, remote, branch or `--set-upstream`). `pass` on exit 0; otherwise `fail` with `push failed` and the tail of git's output. A branch with no upstream just fails.
+
+### `MoveToWorktree`
+
+Finds the default branch: the one `refs/remotes/origin/HEAD` points to, else `main`. Creates branch `<run id>` off the local default branch, checked out at `<workspace>/.small-graph/worktrees/<run id>`, and records `worktree:` in `run.yaml`. `fail` (nothing created) when the workspace is not a git repository or the branch or path already exists. Uncommitted changes in the original are not copied.
+
+### `MergeToMain`
+
+Runs `git merge --no-ff --no-edit <run id>` in the original workspace; `pass` includes "already up to date". `fail` without merging when the original does not have the default branch checked out (the reason names both branches). On a conflict it runs `git merge --abort` and fails with `conflict` in the summary. The worktree and branch are kept in every failure.
+
+### `CleanUpWorktree`
+
+In the original workspace runs `git worktree remove <path>` and then `git branch -d <run id>` (never `--force` or `-D`). `fail` when the worktree has uncommitted changes or the branch is not merged; what is left is kept. A failed or interrupted Run is never cleaned up automatically.
+
+Shipped Flows: `code-change-v2` ends `Commit`, `Push`. `code-change-v3` works in a worktree: `MoveToWorktree`, `/write-tests`, `/pass-tests`, `CheckTests`, `/verify`, `Commit`, `MergeToMain`, `Push`, `CleanUpWorktree`.
 
 ## Harness: Claude Code
 
