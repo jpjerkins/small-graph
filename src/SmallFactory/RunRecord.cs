@@ -19,6 +19,36 @@ public sealed class JobRecord
     public string Evidence { get; set; } = "";
 }
 
+public sealed class StepRecord
+{
+    public string Action { get; set; } = "";
+    public bool Agentic { get; set; }
+    public double TimeoutMinutes { get; set; }
+    public string? PromptFile { get; set; }
+    public string? Command { get; set; }
+    public string? CoverageDir { get; set; }
+    public double MinLineRate { get; set; }
+
+    public static StepRecord From(Step s) => new()
+    {
+        Action = s.Action, Agentic = s.Agentic, TimeoutMinutes = s.Timeout.TotalMinutes,
+        PromptFile = s.PromptFile, Command = s.Command, CoverageDir = s.CoverageDir, MinLineRate = s.MinLineRate,
+    };
+
+    public Step ToStep() => new(Action, Agentic, TimeSpan.FromMinutes(TimeoutMinutes), PromptFile, Command, CoverageDir, MinLineRate);
+}
+
+/// <summary>What a paused Run needs to resume: the recorded Flow, where to continue, and the reviewed candidate.</summary>
+public sealed class ApprovalRecord
+{
+    public int NextStep { get; set; }
+    public string Current { get; set; } = "";
+    public string Candidate { get; set; } = "";
+    public string TargetBranch { get; set; } = "";
+    public string TargetCommit { get; set; } = "";
+    public List<StepRecord> Steps { get; set; } = [];
+}
+
 /// <summary>The YAML Run record; rewritten atomically at every state change.</summary>
 public sealed class RunRecord
 {
@@ -36,7 +66,11 @@ public sealed class RunRecord
     public string Started { get; set; } = "";
     public string? Ended { get; set; }
     public string? Reason { get; set; }
+    public ApprovalRecord? Approval { get; set; }
     public List<JobRecord> Jobs { get; set; } = [];
+
+    public static RunRecord Load(string path) =>
+        new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build().Deserialize<RunRecord>(File.ReadAllText(path));
 
     public void Save(string path)
     {

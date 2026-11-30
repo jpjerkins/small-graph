@@ -12,6 +12,8 @@ public static class Cli
         Usage: small-graph loops list [--runs-dir <dir>]
                small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
 
+        Usage: small-graph approve <run-id> [--runs-dir <dir>] [--harness <claude-executable>]
+
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
 
@@ -20,14 +22,17 @@ public static class Cli
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
         if (args.Length > 0 && args[0] == "loops") return LoopsCommand(args, @out, err);
         if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
+        var approve = args.Length > 0 && args[0] == "approve";
+        if (approve && (args.Length < 2 || args[1].StartsWith("--"))) return Usage3(err, "approve needs a run id");
         var opts = new Dictionary<string, string>();
-        if (args.Length == 0 || args[0] != "run") return Usage3(err, args.Length == 0 ? "missing command" : $"unknown command '{args[0]}'");
-        for (var i = 1; i < args.Length; i += 2)
+        if (args.Length == 0 || (args[0] != "run" && !approve)) return Usage3(err, args.Length == 0 ? "missing command" : $"unknown command '{args[0]}'");
+        for (var i = approve ? 2 : 1; i < args.Length; i += 2)
         {
             if (args[i] is not ("--flow" or "--intent" or "--workspace" or "--runs-dir" or "--harness")) return Usage3(err, $"unknown option '{args[i]}'");
             if (i + 1 >= args.Length) return Usage3(err, $"option {args[i]} needs a value");
             opts[args[i]] = args[i + 1];
         }
+        if (approve) return await ApproveAsync(args[1], opts, @out, err, ct);
         foreach (var required in new[] { "--flow", "--intent", "--workspace" })
             if (!opts.ContainsKey(required)) return Usage3(err, $"missing required option {required}");
 
@@ -45,9 +50,23 @@ public static class Cli
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
         var result = await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out).RunAsync(flow, intent, workspace, runsDir, ct);
+        return Report(result, @out, err);
+    }
+
+    private static async Task<int> ApproveAsync(string runId, Dictionary<string, string> opts, TextWriter @out, TextWriter err, CancellationToken ct)
+    {
+        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
+        var harness = opts.GetValueOrDefault("--harness") ?? "claude";
+        try { return Report(await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out).ApproveAsync(runId, runsDir, ct), @out, err); }
+        catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
+    }
+
+    private static int Report(RunResult result, TextWriter @out, TextWriter err)
+    {
         var id = result.RunId;
         switch (result.Status)
         {
+            case ExecStatus.AwaitingApproval: return 0;
             case ExecStatus.Completed when result.Outcome == Outcome.Pass:
                 @out.WriteLine($"Run {id} completed: pass"); return 0;
             case ExecStatus.Completed:

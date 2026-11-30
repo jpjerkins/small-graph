@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 
 namespace SmallFactory;
 
-public enum ExecStatus { Running, Completed, Failed, Interrupted }
+public enum ExecStatus { Running, Completed, Failed, Interrupted, AwaitingApproval }
+
+public sealed class ApprovalRefusedException(string message, int code) : Exception(message) { public int Code { get; } = code; }
 
 public sealed record RunResult(string RunId, ExecStatus Status, Outcome? Outcome, string? FailedAt, string? Reason);
 
@@ -36,6 +38,65 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         using var journal = new Journal(Path.Combine(runDir, "journal.jsonl"));
         journal.Write("run.started", ("run", id), ("flow", flow.Path), ("intent_sha256", intentHash), ("workspace", workspace));
         progress.WriteLine($"Run {id} started → {runDir}");
+        return await DriveAsync(run, flow.Steps, 0, workspace, runsDir, journal, ct);
+    }
+
+    private static async Task<string> GitOut(string dir, params string[] args)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = dir };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        var r = await Proc.RunAsync(psi, TimeSpan.FromMinutes(1), CancellationToken.None);
+        if (r.Status != ProcStatus.Exited || r.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {Evidence.Tail(r.Combined + r.Error)}");
+        return r.Stdout.Trim();
+    }
+
+    private static async Task<string> DefaultBranch(string workspace)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = workspace };
+        foreach (var a in new[] { "symbolic-ref", "refs/remotes/origin/HEAD" }) psi.ArgumentList.Add(a);
+        var r = await Proc.RunAsync(psi, TimeSpan.FromMinutes(1), CancellationToken.None);
+        const string prefix = "refs/remotes/origin/";
+        var s = r.Stdout.Trim();
+        return r.ExitCode == 0 && s.StartsWith(prefix) ? s[prefix.Length..] : "main";
+    }
+
+    /// <summary>Continues a Run paused at AwaitApproval, after checking the reviewed candidate is unchanged.</summary>
+    public async Task<RunResult> ApproveAsync(string runId, string runsDir, CancellationToken ct)
+    {
+        var yamlPath = Path.Combine(runsDir, runId, "run.yaml");
+        if (!File.Exists(yamlPath)) throw new ApprovalRefusedException($"no such run '{runId}' in {runsDir}", 3);
+        var run = RunRecord.Load(yamlPath);
+        if (run.Status != "awaiting_approval" || run.Approval is not { } a)
+            throw new ApprovalRefusedException($"run {runId} is not awaiting approval (status: {run.Status})", 1);
+
+        var head = await GitOut(a.Current, "rev-parse", "HEAD");
+        if (head != a.Candidate)
+            throw new ApprovalRefusedException($"candidate changed since review: worktree is at {head}, reviewed {a.Candidate}; worktree preserved at {a.Current}", 1);
+        var dirty = await GitOut(a.Current, "status", "--porcelain");
+        if (dirty.Length > 0)
+            throw new ApprovalRefusedException($"worktree {a.Current} has pending source changes:\n{dirty}", 1);
+        var target = await GitOut(run.Workspace, "rev-parse", $"refs/heads/{a.TargetBranch}");
+        if (target != a.TargetCommit)
+            throw new ApprovalRefusedException($"target branch {a.TargetBranch} moved: now {target}, reviewed against {a.TargetCommit}; worktree preserved at {a.Current}", 1);
+
+        using var journal = new Journal(Path.Combine(runsDir, runId, "journal.jsonl"));
+        journal.Write("run.approved", ("run", runId), ("candidate", a.Candidate), ("target_commit", a.TargetCommit));
+        run.Status = "running";
+        run.Save(yamlPath);
+        progress.WriteLine($"Run {runId} approved; continuing");
+        return await DriveAsync(run, a.Steps.Select(s => s.ToStep()).ToList(), a.NextStep, run.Workspace, runsDir, journal, ct, a.Current);
+    }
+
+    private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace, string runsDir,
+        Journal journal, CancellationToken ct, string? resumeAt = null)
+    {
+        var id = run.Id;
+        var runDir = Path.Combine(runsDir, id);
+        var jobsDir = Path.Combine(runDir, "jobs");
+        var copy = Path.Combine(runDir, "intent.md");
+        var intentPath = run.Intent.Path;
+        var intentHash = run.Intent.Sha256;
+        var yamlPath = Path.Combine(runDir, "run.yaml");
 
         RunResult Finish(ExecStatus status, Outcome? outcome, string? failedAt, string? reason, JobRecord? job = null)
         {
@@ -51,15 +112,32 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         try
         {
             var original = WorkspaceSnapshot.Take(workspace, runsDir);
-            var snapshot = original;
-            var current = workspace; // pushd/popd: MoveToWorktree enters the worktree, MergeToMain returns
-            for (var i = 0; i < flow.Steps.Count; i++)
+            var current = resumeAt ?? workspace; // pushd/popd: MoveToWorktree enters the worktree, MergeToMain returns
+            var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, runsDir);
+            for (var i = start; i < steps.Count; i++)
             {
-                var step = flow.Steps[i];
+                var step = steps[i];
+                if (step.Action == FlowLoader.AwaitApproval)
+                {
+                    var branch = await DefaultBranch(workspace);
+                    var a = new ApprovalRecord
+                    {
+                        NextStep = i + 1, Current = current, TargetBranch = branch,
+                        Candidate = await GitOut(current, "rev-parse", "HEAD"),
+                        TargetCommit = await GitOut(workspace, "rev-parse", $"refs/heads/{branch}"),
+                        Steps = steps.Select(StepRecord.From).ToList(),
+                    };
+                    run.Approval = a;
+                    run.Status = "awaiting_approval";
+                    run.Save(yamlPath);
+                    journal.Write("run.awaiting_approval", ("run", id), ("candidate", a.Candidate), ("target_branch", branch), ("target_commit", a.TargetCommit), ("worktree", current));
+                    progress.WriteLine($"Run {id} awaiting approval\n  candidate: {a.Candidate}\n  target: {branch} @ {a.TargetCommit}\n  worktree: {current}\n  evidence: {runDir}\n  approve with: small-graph approve {id}");
+                    return new RunResult(id, ExecStatus.AwaitingApproval, null, null, null);
+                }
                 if (ct.IsCancellationRequested) return Finish(ExecStatus.Interrupted, null, step.Action, $"interrupted before {step.Action}");
 
                 var jobId = $"{i + 1}-{step.Slug}";
-                var tag = $"[{i + 1}/{flow.Steps.Count}] {step.Action}";
+                var tag = $"[{i + 1}/{steps.Count}] {step.Action}";
                 var jobDir = Path.Combine(jobsDir, jobId);
                 Directory.CreateDirectory(jobDir);
                 var changesPath = Path.Combine(jobDir, "changes.md");
