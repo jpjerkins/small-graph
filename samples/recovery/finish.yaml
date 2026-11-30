@@ -1,5 +1,6 @@
-# A "tail" Flow: the last steps of code-change-v2, used to finish a failed Run after a human repair.
-# The original used CommitPush; that Action has since been split into Commit and Push.
+# Finish a failed Run after repairing the changes in its existing workspace.
+# Push uses the workspace's Git configuration. A new worktree branch needs an
+# upstream or an explicit push refspec.
 name: finish-worktree-actions
 steps:
   - action: CheckTests
