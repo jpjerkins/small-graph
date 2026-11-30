@@ -50,6 +50,9 @@ public sealed class WorkspaceSnapshot
             _start.Keys.Where(k => !now.ContainsKey(k)).Order().ToList());
     }
 
+    /// <summary>Content hash of every tracked-by-scan file right now, by relative path.</summary>
+    public Dictionary<string, string> Hashes() => Scan();
+
     private Dictionary<string, string> Scan()
     {
         var result = new Dictionary<string, string>();

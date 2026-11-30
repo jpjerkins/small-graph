@@ -109,6 +109,43 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         return (d, revision);
     }
 
+    private static void CopyFiles(string root, IEnumerable<string> files, string dest)
+    {
+        foreach (var f in files)
+        {
+            if (!File.Exists(Path.Combine(root, f))) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dest, f))!);
+            File.Copy(Path.Combine(root, f), Path.Combine(dest, f), overwrite: true);
+        }
+        Directory.CreateDirectory(dest);
+    }
+
+    /// <summary>Unified diff of two directory trees (git diff --no-index exits 1 when they differ).</summary>
+    private static async Task<string> DiffTrees(string a, string b)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = Path.GetDirectoryName(a)! };
+        foreach (var x in new[] { "diff", "--no-index", "--no-color", "--", Path.GetFileName(a), Path.GetFileName(b) }) psi.ArgumentList.Add(x);
+        return (await Proc.RunAsync(psi, TimeSpan.FromMinutes(1), CancellationToken.None)).Stdout;
+    }
+
+    /// <summary>What the approver reviews after automated recovery: the finding, the recovery Jobs, the repair diff and the final checks.</summary>
+    private static string RecoveryReport(RunRecord run, string runDir, List<JobRecord> triggers, List<JobRecord> recoveryJobs)
+    {
+        static string Line(JobRecord j) => $"  - {j.Action} [{j.Evidence}]: {j.Outcome ?? j.Status}{(j.Reason is null ? "" : $" ({j.Reason})")} — {j.Summary}";
+        var sb = new System.Text.StringBuilder("Automated recovery changed this candidate. Review:\nOriginal finding:\n");
+        foreach (var t in triggers) sb.AppendLine(Line(t));
+        sb.AppendLine("Recovery (diagnosis / reproduction, repair, checks):");
+        foreach (var r in recoveryJobs) sb.AppendLine(Line(r));
+        foreach (var r in recoveryJobs)
+        {
+            var diff = Path.Combine(runDir, r.Evidence, "repair.diff");
+            if (File.Exists(diff)) sb.AppendLine($"Repair diff ({r.Evidence}):\n{File.ReadAllText(diff)}");
+        }
+        sb.AppendLine("Final checks (after recovery):");
+        foreach (var j in run.Jobs.Skip(run.Jobs.FindLastIndex(recoveryJobs.Contains) + 1)) sb.AppendLine(Line(j));
+        return sb.ToString().TrimEnd();
+    }
+
     private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace, string runsDir,
         Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null)
     {
@@ -140,6 +177,9 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
             var seq = steps; // the main sequence, or the steps of the recovery path being run
             string? path = null;
             JobRecord? last = null;
+            var recoveryJobs = new List<JobRecord>(); // Jobs that ran inside a recovery path
+            var triggers = new List<JobRecord>();     // main-sequence Jobs whose outcome routed the Run into recovery
+            string? triggerEvidence = null;
             RunResult Stop(string reason)
             {
                 journal.Write("recovery.stopped", ("path", path), ("reason", reason));
@@ -158,8 +198,10 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                     continue;
                 }
                 var step = seq[i];
+                if (step.Action == FlowLoader.AwaitApproval && step.OnlyAfterRecovery && attempts.Count == 0) continue;
                 if (step.Action == FlowLoader.AwaitApproval)
                 {
+                    if (attempts.Count > 0) progress.WriteLine(RecoveryReport(run, runDir, triggers, recoveryJobs));
                     var branch = await DefaultBranch(workspace);
                     var a = new ApprovalRecord
                     {
@@ -195,10 +237,21 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 var clock = System.Diagnostics.Stopwatch.StartNew();
 
                 JobResult result;
+                Dictionary<string, string>? before = null;
+                var allowed = new List<string>();
+                var beforeDir = Path.Combine(jobDir, "before");
+                if (step.ReadOnly || step.ConfineTo != null) before = snapshot.Hashes();
+                if (step.ConfineTo is { } prefix)
+                {
+                    var c0 = snapshot.ChangesNow();
+                    allowed = c0.Added.Concat(c0.Modified).Where(f => f.StartsWith(prefix)).ToList();
+                    CopyFiles(current, allowed, beforeDir);
+                }
                 try
                 {
                     File.WriteAllText(changesPath, snapshot.ChangesNow().ToMarkdown());
-                    var ctx = new JobContext(step, jobId, jobDir, runDir, step.Action == FlowLoader.MergeToMain ? workspace : current, copy, changesPath, journal);
+                    var ctx = new JobContext(step, jobId, jobDir, runDir, step.Action == FlowLoader.MergeToMain ? workspace : current, copy, changesPath, journal,
+                        path is null ? null : triggerEvidence);
                     result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { result = new Interrupted(); }
@@ -209,6 +262,23 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
 
                 if (!result.IsT2 && (Hash(intentPath) != intentHash || Hash(copy) != intentHash))
                     result = new Failed("Intent modified during Run");
+
+                if (result.IsT0 && before != null)
+                {
+                    var after = snapshot.Hashes();
+                    var touched = after.Keys.Union(before.Keys).Where(k => after.GetValueOrDefault(k) != before.GetValueOrDefault(k)).Order().ToList();
+                    var outside = step.ReadOnly ? touched : touched.Where(f => !allowed.Contains(f)).ToList();
+                    if (outside.Count > 0)
+                        result = new Failed($"{step.Action} {(step.ReadOnly ? "is read-only but changed" : "changed files outside its scope:")} {string.Join(", ", outside)}");
+                    else if (step.ConfineTo != null)
+                    {
+                        var afterDir = Path.Combine(jobDir, "after");
+                        CopyFiles(current, allowed, afterDir);
+                        File.WriteAllText(Path.Combine(jobDir, "repair.diff"), await DiffTrees(beforeDir, afterDir));
+                        Directory.Delete(afterDir, true);
+                    }
+                }
+                if (Directory.Exists(beforeDir)) Directory.Delete(beforeDir, true);
 
                 var changes = snapshot.ChangesNow();
                 File.WriteAllText(changesPath, changes.ToMarkdown());
@@ -223,6 +293,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                     f => (ExecStatus.Failed, null, f.Reason, null),
                     _ => (ExecStatus.Interrupted, null, null, null));
                 last = job;
+                if (path != null) recoveryJobs.Add(job);
                 job.Status = Lower(status);
                 job.Outcome = outcome is { } oc ? Lower(oc) : null;
                 if (status == ExecStatus.Completed) { job.Summary = text; job.Reason = why; } else job.Reason = text;
@@ -243,6 +314,8 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                             journal.Write("recovery.routed", ("job", jobId), ("trigger_evidence", job.Evidence), ("outcome", job.Outcome), ("reason", why),
                                 ("policy", routing.Policy), ("policy_revision", revision), ("rule", d.Rule), ("path", d.Path), ("attempt", attempt));
                             progress.WriteLine($"{tag} routed to recovery path '{d.Path}' (attempt {attempt}) by rule '{d.Rule}'");
+                            if (path is null) triggers.Add(job);
+                            triggerEvidence = job.Evidence;
                             path = d.Path; seq = rp.Steps; i = -1;
                             continue;
                         }

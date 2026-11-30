@@ -291,8 +291,4 @@ public class RecoveryRoutingTests
         Assert.Contains(flow.Steps, s => s.Action == "CheckTests");
         Assert.True(File.Exists(RepoFile("samples/routing/policy.json")));
     }
-
-    [Fact]
-    public void CodeChangeV4_IsReservedForStepThree() =>
-        Assert.False(File.Exists(RepoFile("flows/code-change-v4.yaml")));
 }
