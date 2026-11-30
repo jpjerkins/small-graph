@@ -151,7 +151,7 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 - `src/SmallFactory/`: the CLI, Flow Engine and Runners (all Claude Code details are in `AgenticRunner`)
 - `tests/SmallFactory.Tests/`: tests against fake harnesses (hermetic; they never call the real `claude`)
 - `flows/code-change-v1.yaml` and `flows/actions/*.md`: the Flow and the prompts sent to the agent
-- `samples/`: the demo workspace and Intent
+- `samples/`: the demo workspace and Intent, and `recovery/` (finishing a failed Run with a tail Flow)
 
 ## Docs
 

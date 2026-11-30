@@ -1,0 +1,11 @@
+# A "tail" Flow: the last steps of code-change-v2, used to finish a failed Run after a human repair.
+# The original used CommitPush; that Action has since been split into Commit and Push.
+name: finish-worktree-actions
+steps:
+  - action: CheckTests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
+    min_line_rate: 0.80
+  - action: /verify
+  - action: Commit
+  - action: Push
