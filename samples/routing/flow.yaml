@@ -1,0 +1,18 @@
+name: routing-example
+policy: policy.json
+steps:
+  - action: CheckTests
+    id: tests
+    command: sh ./check.sh
+    coverage_dir: cov
+    min_line_rate: 0.8
+    route_on: [fail]
+recovery:
+  diagnose:
+    max_attempts: 1
+    steps:
+      - action: /diagnose
+        route_on: [pass]
+  retest:
+    max_attempts: 1
+    return_to: tests

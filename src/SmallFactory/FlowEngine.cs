@@ -38,7 +38,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         using var journal = new Journal(Path.Combine(runDir, "journal.jsonl"));
         journal.Write("run.started", ("run", id), ("flow", flow.Path), ("intent_sha256", intentHash), ("workspace", workspace));
         progress.WriteLine($"Run {id} started → {runDir}");
-        return await DriveAsync(run, flow.Steps, 0, workspace, runsDir, journal, ct);
+        return await DriveAsync(run, flow.Steps, 0, workspace, runsDir, journal, ct, routing: flow);
     }
 
     private static async Task<string> GitOut(string dir, params string[] args)
@@ -87,8 +87,30 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         return await DriveAsync(run, a.Steps.Select(s => s.ToStep()).ToList(), a.NextStep, run.Workspace, runsDir, journal, ct, a.Current);
     }
 
+    private sealed record Decision(string? Rule, string? Path, string? Problem);
+
+    /// <summary>Asks the RulesEngine policy which recovery path (a rule's SuccessEvent) applies; exactly one rule must match.</summary>
+    private static async Task<(Decision, string Revision)> EvaluateAsync(string policyFile, Step step, Outcome outcome, string? reason)
+    {
+        var bytes = File.ReadAllBytes(policyFile);
+        var revision = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var workflows = System.Text.Json.JsonSerializer.Deserialize<RulesEngine.Models.Workflow[]>(bytes)
+            ?? throw new InvalidOperationException($"policy {policyFile} is empty");
+        var results = await new RulesEngine.RulesEngine(workflows).ExecuteAllRulesAsync("recovery",
+            new RulesEngine.Models.RuleParameter("action", step.Action), new RulesEngine.Models.RuleParameter("id", step.Id ?? ""),
+            new RulesEngine.Models.RuleParameter("outcome", Lower(outcome)), new RulesEngine.Models.RuleParameter("reason", reason ?? ""));
+        var hits = results.Where(x => x.IsSuccess).ToList();
+        var d = hits.Count switch
+        {
+            0 => new Decision(null, null, "policy selected no recovery path"),
+            1 => new Decision(hits[0].Rule.RuleName, hits[0].Rule.SuccessEvent, null),
+            _ => new Decision(null, null, $"policy selected conflicting recovery paths ({string.Join(", ", hits.Select(h => h.Rule.RuleName))})"),
+        };
+        return (d, revision);
+    }
+
     private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace, string runsDir,
-        Journal journal, CancellationToken ct, string? resumeAt = null)
+        Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null)
     {
         var id = run.Id;
         var runDir = Path.Combine(runsDir, id);
@@ -114,9 +136,28 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
             var original = WorkspaceSnapshot.Take(workspace, runsDir);
             var current = resumeAt ?? workspace; // pushd/popd: MoveToWorktree enters the worktree, MergeToMain returns
             var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, runsDir);
-            for (var i = start; i < steps.Count; i++)
+            var attempts = new Dictionary<string, int>(); // entries per recovery path, per Run
+            var seq = steps; // the main sequence, or the steps of the recovery path being run
+            string? path = null;
+            JobRecord? last = null;
+            RunResult Stop(string reason)
             {
-                var step = steps[i];
+                journal.Write("recovery.stopped", ("path", path), ("reason", reason));
+                progress.WriteLine($"recovery stopped: {reason}");
+                return Finish(ExecStatus.Completed, Outcome.Fail, last?.Action, reason, last);
+            }
+            for (var i = start; ; i++)
+            {
+                if (i >= seq.Count)
+                {
+                    if (path is null) break;
+                    var rp = routing!.Recovery![path];
+                    if (rp.ReturnTo is not { } to) return Stop($"recovery path '{path}' ended without return_to or a further route");
+                    journal.Write("recovery.returned", ("path", path), ("return_to", to));
+                    path = null; seq = steps; i = steps.ToList().FindIndex(x => x.Id == to) - 1;
+                    continue;
+                }
+                var step = seq[i];
                 if (step.Action == FlowLoader.AwaitApproval)
                 {
                     var branch = await DefaultBranch(workspace);
@@ -136,8 +177,9 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 }
                 if (ct.IsCancellationRequested) return Finish(ExecStatus.Interrupted, null, step.Action, $"interrupted before {step.Action}");
 
-                var jobId = $"{i + 1}-{step.Slug}";
-                var tag = $"[{i + 1}/{steps.Count}] {step.Action}";
+                var jobId = path is null ? $"{i + 1}-{step.Slug}" : $"{path}-{attempts[path]}-{i + 1}-{step.Slug}";
+                for (var n = 2; run.Jobs.Any(j => j.Id == jobId); n++) jobId = $"{jobId.Split('~')[0]}~{n}"; // a re-run Step gets its own evidence
+                var tag = $"[{(path is null ? "" : path + " ")}{i + 1}/{seq.Count}] {step.Action}";
                 var jobDir = Path.Combine(jobsDir, jobId);
                 Directory.CreateDirectory(jobDir);
                 var changesPath = Path.Combine(jobDir, "changes.md");
@@ -176,13 +218,14 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
 
                 var took = FormatDuration(clock.Elapsed);
                 job.Ended = Now();
-                (ExecStatus status, Outcome? outcome, string? text) = result.Match<(ExecStatus, Outcome?, string?)>(
-                    c => (ExecStatus.Completed, c.Outcome, c.Summary),
-                    f => (ExecStatus.Failed, null, f.Reason),
-                    _ => (ExecStatus.Interrupted, null, null));
+                (ExecStatus status, Outcome? outcome, string? text, string? why) = result.Match<(ExecStatus, Outcome?, string?, string?)>(
+                    c => (ExecStatus.Completed, c.Outcome, c.Summary, c.Reason),
+                    f => (ExecStatus.Failed, null, f.Reason, null),
+                    _ => (ExecStatus.Interrupted, null, null, null));
+                last = job;
                 job.Status = Lower(status);
                 job.Outcome = outcome is { } oc ? Lower(oc) : null;
-                if (status == ExecStatus.Completed) job.Summary = text; else job.Reason = text;
+                if (status == ExecStatus.Completed) { job.Summary = text; job.Reason = why; } else job.Reason = text;
                 run.Save(yamlPath);
 
                 switch (status)
@@ -190,6 +233,19 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                     case ExecStatus.Completed:
                         journal.Write("job.completed", ("job", jobId), ("outcome", job.Outcome), ("summary", text));
                         progress.WriteLine($"{tag} completed: {job.Outcome} in {took} — {text}");
+                        if (outcome is { } oc2 && step.RouteOn?.Contains(oc2) == true)
+                        {
+                            var (d, revision) = await EvaluateAsync(routing!.Policy!, step, oc2, why);
+                            if (d.Problem != null) return Stop($"{d.Problem} for {step.Action}{(step.Id is null ? "" : $" '{step.Id}'")} {Lower(oc2)}{(why is null ? "" : $" ({why})")}");
+                            if (!routing.Recovery!.TryGetValue(d.Path!, out var rp)) return Stop($"rule '{d.Rule}' selected undeclared recovery path '{d.Path}'");
+                            var attempt = attempts[d.Path!] = attempts.GetValueOrDefault(d.Path!) + 1;
+                            if (attempt > rp.MaxAttempts) return Stop($"recovery path '{d.Path}' exhausted its limit of {rp.MaxAttempts} attempt(s)");
+                            journal.Write("recovery.routed", ("job", jobId), ("trigger_evidence", job.Evidence), ("outcome", job.Outcome), ("reason", why),
+                                ("policy", routing.Policy), ("policy_revision", revision), ("rule", d.Rule), ("path", d.Path), ("attempt", attempt));
+                            progress.WriteLine($"{tag} routed to recovery path '{d.Path}' (attempt {attempt}) by rule '{d.Rule}'");
+                            path = d.Path; seq = rp.Steps; i = -1;
+                            continue;
+                        }
                         if (outcome != Outcome.Pass) return Finish(ExecStatus.Completed, Outcome.Fail, step.Action, text, job);
                         if (step.Action == FlowLoader.MoveToWorktree)
                         {

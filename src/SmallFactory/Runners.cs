@@ -20,7 +20,7 @@ internal static class Evidence
     public static JobResult Record(JobContext c, JobResult r, string details = "")
     {
         var body = r.Match(
-            done => $"- Outcome: {done.Outcome.ToString().ToLowerInvariant()}\n- Summary: {done.Summary}\n",
+            done => $"- Outcome: {done.Outcome.ToString().ToLowerInvariant()}\n- Summary: {done.Summary}\n" + (done.Reason is null ? "" : $"- Reason: {done.Reason}\n"),
             failed => $"- Execution status: failed (Runner failure)\n- Reason: {failed.Reason}\n",
             _ => "- Execution status: interrupted\n");
         File.WriteAllText(Path.Combine(c.JobDir, "result.md"), $"# {c.Step.Action}\n\n{body}{details}");
@@ -33,7 +33,7 @@ internal static class Evidence
 /// <summary>Runs an agentic Action through Claude Code (`claude -p`). All harness-specific details live here.</summary>
 public sealed class AgenticRunner(string harness) : IRunner
 {
-    private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"}},"required":["outcome","summary"],"additionalProperties":false}""";
+    private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"reason":{"type":"string"}},"required":["outcome","summary"],"additionalProperties":false}""";
 
     public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
     {
@@ -80,7 +80,8 @@ public sealed class AgenticRunner(string harness) : IRunner
             && so.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String
             && so.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
             && o.GetString() is "pass" or "fail")
-            return new Completed(o.GetString() == "pass" ? Outcome.Pass : Outcome.Fail, s.GetString() ?? "");
+            return new Completed(o.GetString() == "pass" ? Outcome.Pass : Outcome.Fail, s.GetString() ?? "",
+                so.TryGetProperty("reason", out var rsn) && rsn.ValueKind == JsonValueKind.String ? rsn.GetString() : null);
         return new Failed($"harness result has missing or invalid structured_output (subtype {subtype})");
     }
 
@@ -129,7 +130,7 @@ public sealed class DeterministicRunner : IRunner
         }
 
         var details = $"- Command: `{step.Command}`\n- Exit code: {r.ExitCode}\n- Threshold: {step.MinLineRate.ToString("0.00", CultureInfo.InvariantCulture)}\n";
-        if (r.ExitCode != 0) return Evidence.Record(c, new Completed(Outcome.Fail, $"tests failed (exit {r.ExitCode})"), details);
+        if (r.ExitCode != 0) return Evidence.Record(c, new Completed(Outcome.Fail, $"tests failed (exit {r.ExitCode})", "test_command_failed"), details);
 
         var report = Directory.Exists(covDir)
             ? new DirectoryInfo(covDir).EnumerateFiles("*.cobertura.xml", SearchOption.AllDirectories).OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault()
