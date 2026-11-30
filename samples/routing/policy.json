@@ -1,0 +1,17 @@
+[
+  {
+    "WorkflowName": "recovery",
+    "Rules": [
+      {
+        "RuleName": "test-failed",
+        "Expression": "action == \"CheckTests\" && id == \"tests\" && outcome == \"fail\" && reason == \"test_command_failed\"",
+        "SuccessEvent": "diagnose"
+      },
+      {
+        "RuleName": "flaky",
+        "Expression": "action == \"/diagnose\" && outcome == \"pass\" && reason == \"flaky_environment\"",
+        "SuccessEvent": "retest"
+      }
+    ]
+  }
+]

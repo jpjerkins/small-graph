@@ -5,13 +5,17 @@ namespace SmallFactory;
 
 public sealed record Step(
     string Action, bool Agentic, TimeSpan Timeout,
-    string? PromptFile, string? Command, string? CoverageDir, double MinLineRate)
+    string? PromptFile, string? Command, string? CoverageDir, double MinLineRate,
+    string? Id = null, IReadOnlyList<Outcome>? RouteOn = null)
 {
     /// <summary>Action name without the leading slash, used for Job ids.</summary>
     public string Slug => Action.TrimStart('/').ToLowerInvariant();
 }
 
-public sealed record Flow(string Name, string Path, IReadOnlyList<Step> Steps);
+public sealed record RecoveryPath(int MaxAttempts, IReadOnlyList<Step> Steps, string? ReturnTo);
+
+public sealed record Flow(string Name, string Path, IReadOnlyList<Step> Steps,
+    string? Policy = null, IReadOnlyDictionary<string, RecoveryPath>? Recovery = null);
 
 public sealed class InvalidFlowException(string message) : Exception(message);
 
@@ -20,6 +24,15 @@ public sealed class FlowDoc
 {
     public string? Name { get; set; }
     public List<StepDoc>? Steps { get; set; }
+    public string? Policy { get; set; }
+    public Dictionary<string, RecoveryDoc?>? Recovery { get; set; }
+}
+
+public sealed class RecoveryDoc
+{
+    public int? MaxAttempts { get; set; }
+    public List<StepDoc>? Steps { get; set; }
+    public string? ReturnTo { get; set; }
 }
 
 public sealed class StepDoc
@@ -29,6 +42,8 @@ public sealed class StepDoc
     public string? Command { get; set; }
     public string? CoverageDir { get; set; }
     public double? MinLineRate { get; set; }
+    public string? Id { get; set; }
+    public List<string>? RouteOn { get; set; }
 }
 
 public static class FlowLoader
@@ -61,15 +76,11 @@ public static class FlowLoader
         if (doc.Steps is null || doc.Steps.Count == 0) throw new InvalidFlowException("invalid flow: no steps");
 
         var dir = System.IO.Path.GetDirectoryName(path) ?? ".";
-        var seen = new HashSet<string>();
-        var steps = new List<Step>();
-        for (var i = 0; i < doc.Steps.Count; i++)
+
+        Step ParseStep(StepDoc s, string at, IReadOnlyList<Step> earlier)
         {
-            var s = doc.Steps[i];
-            var at = $"invalid flow: step {i + 1}";
             if (string.IsNullOrWhiteSpace(s.Action)) throw new InvalidFlowException($"{at}: 'action' is required");
             var action = s.Action;
-            if (!seen.Add(action)) throw new InvalidFlowException($"{at}: duplicate action '{action}'");
             if (s.TimeoutMinutes is <= 0) throw new InvalidFlowException($"{at} ({action}): timeout_minutes must be > 0");
 
             if (action.StartsWith('/'))
@@ -79,7 +90,7 @@ public static class FlowLoader
                 var prompt = System.IO.Path.Combine(dir, "actions", action.TrimStart('/') + ".md");
                 if (action.Length < 2 || !File.Exists(prompt))
                     throw new InvalidFlowException($"{at} ({action}): prompt file not found: {prompt}");
-                steps.Add(new Step(action, true, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 30), prompt, null, null, 0));
+                return new Step(action, true, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 30), prompt, null, null, 0);
             }
             else if (action == CheckTests)
             {
@@ -89,19 +100,73 @@ public static class FlowLoader
                     throw new InvalidFlowException($"{at} ({action}): coverage_dir must be a relative path inside the workspace");
                 if (s.MinLineRate is not { } rate) throw new InvalidFlowException($"{at} ({action}): 'min_line_rate' is required");
                 if (rate is < 0 or > 1) throw new InvalidFlowException($"{at} ({action}): min_line_rate must be between 0 and 1");
-                steps.Add(new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, s.CoverageDir, rate));
+                return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, s.CoverageDir, rate);
             }
             else if (action is Commit or Push or MoveToWorktree or MergeToMain or CleanUpWorktree or AwaitApproval)
             {
                 if (s.Command != null || s.CoverageDir != null || s.MinLineRate != null)
                     throw new InvalidFlowException($"{at} ({action}): command, coverage_dir and min_line_rate are only valid for {CheckTests}");
                 var needs = action == MergeToMain ? MoveToWorktree : action == CleanUpWorktree ? MergeToMain : null;
-                if (needs != null && !steps.Any(x => x.Action == needs))
+                if (needs != null && !earlier.Any(x => x.Action == needs))
                     throw new InvalidFlowException($"{at} ({action}): requires an earlier {needs} step");
-                steps.Add(new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 5), null, null, null, 0));
+                return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 5), null, null, null, 0);
             }
             else throw new InvalidFlowException($"{at}: unknown action '{action}' (agentic Actions start with '/'; the deterministic Actions are {CheckTests}, {Commit}, {Push}, {MoveToWorktree}, {MergeToMain}, {CleanUpWorktree} and {AwaitApproval})");
         }
-        return new Flow(doc.Name, path, steps);
+
+        Step Parse(StepDoc s, string at, IReadOnlyList<Step> earlier, bool allowApproval = true)
+        {
+            var step = ParseStep(s, at, earlier);
+            if (!allowApproval && step.Action == AwaitApproval) throw new InvalidFlowException($"{at} ({step.Action}): not allowed in a recovery path");
+            var route = new List<Outcome>();
+            foreach (var r in s.RouteOn ?? [])
+                route.Add(r switch { "pass" => Outcome.Pass, "fail" => Outcome.Fail, _ => throw new InvalidFlowException($"{at} ({step.Action}): invalid route_on '{r}' (expected pass or fail)") });
+            if (s.Id is { } sid && string.IsNullOrWhiteSpace(sid)) throw new InvalidFlowException($"{at} ({step.Action}): id must not be blank");
+            return step with { Id = s.Id, RouteOn = s.RouteOn is null ? null : route };
+        }
+
+        var seen = new HashSet<string>();
+        var ids = new HashSet<string>();
+        void CheckId(Step st, string at)
+        {
+            if (st.Id != null && !ids.Add(st.Id)) throw new InvalidFlowException($"{at}: duplicate id '{st.Id}'");
+        }
+
+        var steps = new List<Step>();
+        for (var i = 0; i < doc.Steps.Count; i++)
+        {
+            var at = $"invalid flow: step {i + 1}";
+            var st = Parse(doc.Steps[i], at, steps);
+            if (!seen.Add(st.Action)) throw new InvalidFlowException($"{at}: duplicate action '{st.Action}'");
+            CheckId(st, at);
+            steps.Add(st);
+        }
+
+        var recovery = new Dictionary<string, RecoveryPath>();
+        foreach (var (name, rd) in doc.Recovery ?? [])
+        {
+            var at = $"invalid flow: recovery path '{name}'";
+            if (rd?.MaxAttempts is not > 0) throw new InvalidFlowException($"{at}: max_attempts must be a positive integer");
+            var rsteps = new List<Step>();
+            for (var i = 0; i < (rd.Steps?.Count ?? 0); i++)
+            {
+                var st = Parse(rd.Steps![i], $"{at}, step {i + 1}", rsteps, allowApproval: false);
+                CheckId(st, $"{at}, step {i + 1}");
+                rsteps.Add(st);
+            }
+            if (rd.ReturnTo is { } to && !steps.Any(x => x.Id == to))
+                throw new InvalidFlowException($"{at}: return_to '{to}' is not the id of a main step");
+            recovery[name] = new RecoveryPath(rd.MaxAttempts.Value, rsteps, rd.ReturnTo);
+        }
+
+        string? policy = null;
+        if (doc.Policy != null)
+        {
+            policy = System.IO.Path.GetFullPath(doc.Policy, dir);
+            if (!File.Exists(policy)) throw new InvalidFlowException($"invalid flow: policy file not found: {policy}");
+        }
+        else if (recovery.Count > 0 || steps.Any(x => x.RouteOn is { Count: > 0 }))
+            throw new InvalidFlowException("invalid flow: route_on and recovery need a 'policy' file");
+        return new Flow(doc.Name, path, steps, policy, recovery);
     }
 }

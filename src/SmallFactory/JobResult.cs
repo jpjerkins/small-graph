@@ -6,7 +6,7 @@ namespace SmallFactory;
 public enum Outcome { Pass, Fail }
 
 /// <summary>Job ran to completion; <see cref="Outcome"/> may still be negative.</summary>
-public sealed record Completed(Outcome Outcome, string Summary);
+public sealed record Completed(Outcome Outcome, string Summary, string? Reason = null);
 
 /// <summary>Runner failure: the Job ended with no valid Outcome.</summary>
 public sealed record Failed(string Reason);
