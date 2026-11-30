@@ -1,0 +1,17 @@
+[
+  {
+    "WorkflowName": "recovery",
+    "Rules": [
+      { "RuleName": "implementation-suspects-test", "SuccessEvent": "diagnose",
+        "Expression": "action == \"/pass-tests-v2\" && outcome == \"fail\" && reason == \"suspected_test_defect\"" },
+      { "RuleName": "tests-failed", "SuccessEvent": "diagnose",
+        "Expression": "action == \"CheckTests\" && outcome == \"fail\" && reason == \"test_command_failed\"" },
+      { "RuleName": "verify-found-test-defect", "SuccessEvent": "diagnose",
+        "Expression": "action == \"/verify-v2\" && outcome == \"fail\" && reason == \"test_defect\"" },
+      { "RuleName": "diagnosed-test-defect", "SuccessEvent": "repair-tests",
+        "Expression": "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"test_defect\"" },
+      { "RuleName": "diagnosed-implementation-defect", "SuccessEvent": "retry-implementation",
+        "Expression": "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"implementation_defect\"" }
+    ]
+  }
+]

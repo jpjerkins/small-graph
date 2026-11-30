@@ -29,6 +29,8 @@ internal sealed class GitSession(JobContext c, CancellationToken ct)
         return Stop is null ? r : null;
     }
 
+    public void Note(string text) => _log.Append(text);
+
     public JobResult Finish(JobResult r)
     {
         File.WriteAllText(Path.Combine(c.JobDir, "command-output.txt"), _log.ToString());

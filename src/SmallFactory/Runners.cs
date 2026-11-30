@@ -8,7 +8,7 @@ namespace SmallFactory;
 
 public sealed record JobContext(
     Step Step, string JobId, string JobDir, string RunDir, string Workspace,
-    string IntentCopy, string ChangesPath, Journal Journal);
+    string IntentCopy, string ChangesPath, Journal Journal, string? TriggerEvidence = null);
 
 public interface IRunner
 {
@@ -93,7 +93,7 @@ public sealed class AgenticRunner(string harness) : IRunner
         - Intent artifact (read-only, do not modify): `{c.IntentCopy}`
         - Workspace (your working directory): `{c.Workspace}`
         - Changes since Run start: `{c.ChangesPath}`
-        - Earlier Jobs' evidence: `{Path.Combine(c.RunDir, "jobs")}`
+        - Earlier Jobs' evidence: `{Path.Combine(c.RunDir, "jobs")}`{(c.TriggerEvidence is null ? "" : $"\n- Triggering Job's evidence (what routed the Run here): `{Path.Combine(c.RunDir, c.TriggerEvidence)}`")}
 
         Your final answer is the structured Outcome: `outcome` is `pass` or `fail`, and `summary` explains it.
         """;
@@ -112,6 +112,7 @@ public sealed class DeterministicRunner : IRunner
             case FlowLoader.MoveToWorktree: return await WorktreeActions.MoveAsync(c, ct);
             case FlowLoader.MergeToMain: return await WorktreeActions.MergeAsync(c, ct);
             case FlowLoader.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
+            case FlowLoader.CheckRed: return await RedCheck.RunAsync(c, ct);
         }
         var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
         if (Directory.Exists(covDir)) Directory.Delete(covDir, true);
