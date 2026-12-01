@@ -10,6 +10,7 @@ public static class Cli
         Usage: small-graph capacity-check [--dir <dir>]   (dir defaults to $SMALL_GRAPH_HOME/capacity)
 
         Usage: small-graph loops list [--runs-dir <dir>]
+               small-graph loops propose <loop-id> [--runs-dir <dir>] [--harness <claude-executable>]
                small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
 
         Usage: small-graph approve <run-id> [--runs-dir <dir>] [--harness <claude-executable>]
@@ -20,7 +21,7 @@ public static class Cli
     public static async Task<int> RunAsync(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
     {
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
-        if (args.Length > 0 && args[0] == "loops") return LoopsCommand(args, @out, err);
+        if (args.Length > 0 && args[0] == "loops") return await LoopsCommand(args, @out, err, ct);
         if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
         var approve = args.Length > 0 && args[0] == "approve";
         if (approve && (args.Length < 2 || args[1].StartsWith("--"))) return Usage3(err, "approve needs a run id");
@@ -80,20 +81,23 @@ public static class Cli
         }
     }
 
-    private static int LoopsCommand(string[] args, TextWriter @out, TextWriter err)
+    private static async Task<int> LoopsCommand(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
     {
-        if (args.Length < 2 || args[1] is not ("list" or "close")) return Usage3(err, "loops needs 'list' or 'close'");
+        if (args.Length < 2 || args[1] is not ("list" or "close" or "propose")) return Usage3(err, "loops needs 'list', 'close' or 'propose'");
         var close = args[1] == "close";
-        var start = close ? 3 : 2;
-        if (close && (args.Length < 3 || args[2].StartsWith("--"))) return Usage3(err, "loops close needs a loop id");
+        var propose = args[1] == "propose";
+        var start = close || propose ? 3 : 2;
+        if ((close || propose) && (args.Length < 3 || args[2].StartsWith("--"))) return Usage3(err, $"loops {args[1]} needs a loop id");
         var opts = new Dictionary<string, string>();
         for (var i = start; i < args.Length; i += 2)
         {
-            if (args[i] is not ("--runs-dir" or "--disposition" or "--evidence") || (!close && args[i] != "--runs-dir")) return Usage3(err, $"unknown option '{args[i]}'");
+            if (args[i] is not ("--runs-dir" or "--disposition" or "--evidence" or "--harness")
+                || (args[i] is "--disposition" or "--evidence" && !close) || (args[i] == "--harness" && !propose)) return Usage3(err, $"unknown option '{args[i]}'");
             if (i + 1 >= args.Length) return Usage3(err, $"option {args[i]} needs a value");
             opts[args[i]] = args[i + 1];
         }
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
+        if (propose) return await Propose.RunAsync(runsDir, args[2], opts.GetValueOrDefault("--harness") ?? "claude", @out, err, ct);
         if (!close)
         {
             foreach (var l in Loops.Outstanding(runsDir)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason.ReplaceLineEndings(" ")}");
