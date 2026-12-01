@@ -29,14 +29,17 @@ public sealed class StepRecord
     public string? CoverageDir { get; set; }
     public double MinLineRate { get; set; }
     public RedExpectation? ExpectedRed { get; set; }
+    public string? RedBaseCommit { get; set; }
 
     public static StepRecord From(Step s) => new()
     {
         Action = s.Action, Agentic = s.Agentic, TimeoutMinutes = s.Timeout.TotalMinutes,
         PromptFile = s.PromptFile, Command = s.Command, CoverageDir = s.CoverageDir, MinLineRate = s.MinLineRate, ExpectedRed = s.ExpectedRed,
+        RedBaseCommit = s.RedBaseCommit,
     };
 
-    public Step ToStep() => new(Action, Agentic, TimeSpan.FromMinutes(TimeoutMinutes), PromptFile, Command, CoverageDir, MinLineRate, ExpectedRed: ExpectedRed);
+    public Step ToStep() => new(Action, Agentic, TimeSpan.FromMinutes(TimeoutMinutes), PromptFile, Command, CoverageDir, MinLineRate,
+        ExpectedRed: ExpectedRed, RedBaseCommit: RedBaseCommit);
 }
 
 /// <summary>What a paused Run needs to resume: the recorded Flow, where to continue, and the reviewed candidate.</summary>

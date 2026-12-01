@@ -4,7 +4,7 @@ using System.Xml.Linq;
 
 namespace SmallFactory;
 
-/// <summary>CheckRed: runs the Flow's command against the base implementation (HEAD) with the Run-changed tests overlaid, in a disposable worktree.</summary>
+/// <summary>Runs the named test against a pinned base commit or HEAD, with the Run-changed tests overlaid in a disposable worktree.</summary>
 internal static class RedCheck
 {
     public static async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
@@ -12,12 +12,16 @@ internal static class RedCheck
         var g = new GitSession(c, ct);
         var expectation = c.Step.ExpectedRed ?? c.RedCheck;
         if (expectation is null) return g.Fail("CheckRed needs the exact test name and expected failure from diagnosis or the Flow");
-        if (await g.Git("rev-parse", "HEAD") is not { } head) return g.Finish(g.Stop!);
-        if (head.ExitCode != 0) return g.Fail("not a git repository");
+        var baseline = c.Step.RedBaseCommit ?? "HEAD";
+        if (await g.Git("rev-parse", "--verify", "--end-of-options", $"{baseline}^{{commit}}") is not { } resolved) return g.Finish(g.Stop!);
+        if (resolved.ExitCode != 0) return g.Fail($"could not resolve CheckRed base commit '{baseline}': {Evidence.Tail(resolved.Combined)}");
+        var commit = resolved.Stdout.Trim();
+        if (c.Step.RedBaseCommit != null && !string.Equals(commit, baseline, StringComparison.OrdinalIgnoreCase))
+            return g.Fail($"CheckRed base_commit '{baseline}' must identify a commit directly");
         if (await g.Git("ls-files", "-m", "-o", "--exclude-standard", "--", "tests") is not { } ls) return g.Finish(g.Stop!);
 
         var tmp = Path.Combine(Path.GetTempPath(), "sg-red-" + Guid.NewGuid().ToString("N"));
-        if (await g.Git("worktree", "add", "--detach", tmp, head.Stdout.Trim()) is not { } add) return g.Finish(g.Stop!);
+        if (await g.Git("worktree", "add", "--detach", tmp, commit) is not { } add) return g.Finish(g.Stop!);
         if (add.ExitCode != 0) return g.Fail($"could not create the base workspace (exit {add.ExitCode}): {Evidence.Tail(add.Combined)}");
         try
         {
@@ -62,7 +66,7 @@ internal static class RedCheck
                 return g.Fail($"'{expectation.TestName}' did not fail against the base implementation");
             if (matches.Any(test => FailureMessage(test)?.Contains(expectation.ExpectedFailure, StringComparison.Ordinal) != true))
                 return g.Fail($"'{expectation.TestName}' failed against the base, but its error message lacks '{expectation.ExpectedFailure}'");
-            return g.Pass($"'{expectation.TestName}' failed against the base for the expected reason ('{expectation.ExpectedFailure}')");
+            return g.Pass($"'{expectation.TestName}' failed against the base for the expected reason ('{expectation.ExpectedFailure}'); base commit {commit}");
         }
         finally
         {

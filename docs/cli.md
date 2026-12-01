@@ -168,6 +168,8 @@ The shipped Flow uses **0.80 line rate**: the common "good enough" bar, high eno
 
 After a test repair, `CheckRed` runs its command in a disposable worktree at the base commit with the changed tests overlaid. The v4 diagnosis supplies the exact TRX `testName` and an expected substring of that test's assertion error. A custom Flow can supply the pair as `test_name` and `expected_failure` on the `CheckRed` Step.
 
+The default base is the current workspace's `HEAD`. A custom finish Flow can set `base_commit` to the full ID of a local commit that reproduces a specific defect. For example, a test of a new command's restrictions needs a baseline where the command exists but the restriction is absent. The selected commit is recorded in the Job evidence, and the same test and error-message checks apply.
+
 Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4 uses `dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"`. The command must exit nonzero and the TRX must record the named test as failed with the expected text in its error message. A missing result, a different test's failure, or a suite summary alone fails the check. The reports remain with the Job evidence.
 
 ## Git Actions

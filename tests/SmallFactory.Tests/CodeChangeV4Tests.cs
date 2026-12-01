@@ -99,6 +99,56 @@ public class CodeChangeV4Tests
         Assert.Throws<InvalidFlowException>(() => FlowLoader.Load(env.FlowFile));
     }
 
+    [Fact]
+    public void FlowLoader_CheckRedRequiresAFullCommitIdWhenBaseIsExplicit()
+    {
+        using var env = new TestEnv();
+        env.WriteFlow("name: x\nsteps:\n  - action: CheckRed\n    command: echo hi\n    base_commit: main\n");
+        Assert.Contains("base_commit must be a full Git commit ID",
+            Assert.Throws<InvalidFlowException>(() => FlowLoader.Load(env.FlowFile)).Message);
+    }
+
+    [Fact]
+    public async Task CheckRed_UsesExplicitBaseAndOverlaysRepairedTests()
+    {
+        using var g = new GitEnv();
+        using var env = new TestEnv();
+        g.Write("implementation.txt", "defective");
+        GitEnv.Git(g.Ws, "add", "implementation.txt");
+        GitEnv.Git(g.Ws, "commit", "-qm", "Defective implementation");
+        var baseline = g.Head();
+        g.Write("implementation.txt", "fixed");
+        GitEnv.Git(g.Ws, "add", "implementation.txt");
+        GitEnv.Git(g.Ws, "commit", "-qm", "Fixed implementation");
+        var candidate = g.Head();
+        g.Write("tests/repaired.txt", "repaired");
+
+        var script = env.Script("red.sh", """
+            test "$(cat implementation.txt)" = defective || exit 2
+            test "$(cat tests/repaired.txt)" = repaired || exit 3
+            printf '%s' '<TestRun><Results><UnitTestResult testName="Fixture.Case" outcome="Failed"><Output><ErrorInfo><Message>expected defect</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>' > "$SMALL_GRAPH_CHECK_RED_RESULTS/check.trx"
+            exit 1
+            """);
+        env.WriteFlow($"""
+            name: explicit-red-baseline
+            steps:
+              - action: CheckRed
+                command: sh "{script}"
+                base_commit: '{baseline}'
+                test_name: Fixture.Case
+                expected_failure: expected defect
+            """);
+
+        var (code, output, error) = await env.RunAsync(
+            ["run", "--flow", env.FlowFile, "--intent", env.Intent, "--workspace", g.Ws, "--runs-dir", env.RunsDir]);
+
+        Assert.True(code == 0, output + error);
+        Assert.Contains($"base commit {baseline}", output);
+        Assert.Equal(candidate, g.Head());
+        Assert.Equal("repaired", File.ReadAllText(Path.Combine(g.Ws, "tests", "repaired.txt")));
+        Assert.Single(GitEnv.Git(g.Ws, "worktree", "list").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     // ---- scripted end-to-end ----
 
     private sealed class Scn : IDisposable
