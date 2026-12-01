@@ -1,0 +1,5 @@
+bin/
+obj/
+.small-graph/
+.small-graph-coverage/
+TestResults/

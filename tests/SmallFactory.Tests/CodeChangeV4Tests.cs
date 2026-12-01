@@ -8,8 +8,8 @@ namespace SmallFactory.Tests;
 /// <c>CheckTests</c> fail <c>test_command_failed</c>, <c>/verify-v2</c> fail <c>test_defect</c> to diagnosis; <c>/diagnose-test-failure</c> pass
 /// <c>test_defect</c> to test repair and pass <c>implementation_defect</c> to one retry of <c>/pass-tests-v2</c>; anything else is unresolved;</item>
 /// <item>tests and fixtures live under <c>tests/</c>; "changed by this Run" means added or modified there since the Run's base commit;</item>
-/// <item><c>CheckRed</c> takes <c>command</c> and <c>expected_failure</c>: it runs <c>command</c> in a disposable workspace made from the base commit
-/// with the Run-changed tests overlaid, and passes only if the command fails and its output contains <c>expected_failure</c>;</item>
+/// <item><c>CheckRed</c> runs <c>command</c> in a disposable workspace made from the base commit with the Run-changed tests overlaid.
+/// It checks the outcome and error message of the diagnosed test case in the command's TRX results;</item>
 /// <item>the optional pause is an <c>AwaitApproval</c> step in the main steps between <c>Commit</c> and <c>MergeToMain</c>, taken only after recovery changed the candidate.</item>
 /// </list>
 /// The scripted "project" is: tests/t.txt must contain GOOD, tests/fixtures/f.txt must not contain BAD, src/impl.txt must exist.
@@ -87,7 +87,7 @@ public class CodeChangeV4Tests
     {
         using var env = new TestEnv();
         File.WriteAllText(Path.Combine(env.FlowDir, "policy.json"), "[]");
-        env.WriteFlow("name: x\npolicy: policy.json\nsteps:\n  - action: /write-tests\n    id: a\nrecovery:\n  p:\n    max_attempts: 1\n    steps:\n      - action: CheckRed\n        command: echo hi\n        expected_failure: boom\n    return_to: a\n");
+        env.WriteFlow("name: x\npolicy: policy.json\nsteps:\n  - action: /write-tests\n    id: a\nrecovery:\n  p:\n    max_attempts: 1\n    steps:\n      - action: CheckRed\n        command: echo hi\n    return_to: a\n");
         Assert.Contains(FlowLoader.Load(env.FlowFile).Recovery!["p"].Steps, s => s.Action == "CheckRed");
     }
 
@@ -95,7 +95,7 @@ public class CodeChangeV4Tests
     public void FlowLoader_CheckRedRequiresACommand()
     {
         using var env = new TestEnv();
-        env.WriteFlow("name: x\nsteps:\n  - action: CheckRed\n    expected_failure: boom\n");
+        env.WriteFlow("name: x\nsteps:\n  - action: CheckRed\n");
         Assert.Throws<InvalidFlowException>(() => FlowLoader.Load(env.FlowFile));
     }
 
@@ -123,7 +123,7 @@ public class CodeChangeV4Tests
         public string RemoteMain => GitEnv.Git(G.Remote, "rev-parse", "main").Trim();
 
         /// <param name="calls">Per agentic Action, one shell snippet per call (the last repeats). A snippet ends by calling <c>emit</c>.</param>
-        public async Task RunAsync(Dictionary<string, string[]> calls)
+        public async Task RunAsync(Dictionary<string, string[]> calls, string? redResults = null)
         {
             var g = G; var env = Env;
             Directory.CreateDirectory(Path.Combine(g.Ws, "tests"));
@@ -138,21 +138,34 @@ public class CodeChangeV4Tests
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(env.FlowDir, rel))!);
             File.Copy(flow.Policy!, Path.Combine(env.FlowDir, rel), overwrite: true);
 
-            env.Script("check.sh", """
-                case "$(cat tests/t.txt 2>/dev/null)" in *GOOD*) ;; *) echo BAD_TEST; exit 1;; esac
-                case "$(cat tests/fixtures/f.txt 2>/dev/null)" in *BAD*) echo BAD_TEST; exit 1;; esac
-                [ -f src/impl.txt ] || { echo MISSING_IMPL; exit 1; }
+            var reportOverride = Path.Combine(env.Root, "red-results.trx");
+            if (redResults is not null) File.WriteAllText(reportOverride, redResults);
+            env.Script("check.sh", $$"""
+                fail() {
+                    if [ -n "${SMALL_GRAPH_CHECK_RED_RESULTS:-}" ]; then
+                        report="$SMALL_GRAPH_CHECK_RED_RESULTS/check-red.trx"
+                        if [ -f '{{reportOverride}}' ]; then
+                            cp '{{reportOverride}}' "$report"
+                        else
+                            printf '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testName="Fixture.ExpectedTest" outcome="Failed"><Output><ErrorInfo><Message>%s</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>' "$1" > "$report"
+                        fi
+                    fi
+                    echo "$1"
+                    exit 1
+                }
+                case "$(cat tests/t.txt 2>/dev/null)" in *GOOD*) ;; *) fail BAD_TEST;; esac
+                case "$(cat tests/fixtures/f.txt 2>/dev/null)" in *BAD*) fail BAD_TEST;; esac
+                [ -f src/impl.txt ] || fail MISSING_IMPL
                 mkdir -p cov/a && printf '<coverage line-rate="0.95" />' > cov/a/coverage.cobertura.xml
                 """);
             var yaml = File.ReadAllText(Path.Combine(Shipped, "code-change-v4.yaml"));
             yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)command:.*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", System.Text.RegularExpressions.RegexOptions.Multiline);
             yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)coverage_dir:.*$", "$1coverage_dir: cov", System.Text.RegularExpressions.RegexOptions.Multiline);
-            yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)expected_failure:.*$", "$1expected_failure: MISSING_IMPL", System.Text.RegularExpressions.RegexOptions.Multiline);
             env.WriteFlow(yaml);
 
             var sb = new System.Text.StringBuilder();
             sb.Append($"ROOT='{env.Root}'\n");
-            sb.Append("emit() { printf '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"structured_output\":{\"outcome\":\"%s\",\"summary\":\"%s\",\"reason\":\"%s\"}}' \"$1\" \"$2\" \"$3\"; }\n");
+            sb.Append("emit() { printf '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"structured_output\":{\"outcome\":\"%s\",\"summary\":\"%s\",\"reason\":\"%s\"%s}}' \"$1\" \"$2\" \"$3\" \"${4:-}\"; }\n");
             sb.Append("cnt() { f=\"$ROOT/cnt-$1\"; c=$(cat \"$f\" 2>/dev/null || echo 0); c=$((c+1)); echo $c > \"$f\"; echo $c; }\n");
             sb.Append("mkdir -p tests/fixtures src\ncase \"$2\" in\n");
             foreach (var (action, list) in calls)
@@ -178,7 +191,13 @@ public class CodeChangeV4Tests
     private static string WriteTests(string text = "GOOD v1", string fixture = "OK") =>
         $"printf '%s\\n' '{text}' > tests/t.txt; printf '%s\\n' '{fixture}' > tests/fixtures/f.txt; {Emit("pass", "wrote tests")}";
     private static string Repair(string text = "GOOD v2", string path = "tests/t.txt") => $"printf '%s\\n' '{text}' > {path}; {Emit("pass", "repaired the test")}";
-    private static string Diagnose(string reason = "test_defect", string outcome = "pass") => Emit(outcome, "REPRO-MARKER diagnosis", reason);
+    private static string Diagnose(string reason = "test_defect", string outcome = "pass")
+    {
+        var verdict = Emit(outcome, "REPRO-MARKER diagnosis", reason);
+        return reason == "test_defect" && outcome == "pass"
+            ? verdict + """ ',"red_check":{"test_name":"Fixture.ExpectedTest","expected_failure":"MISSING_IMPL"}'"""
+            : verdict;
+    }
     private static readonly string Pass = Emit("pass", "ok");
 
     private static Dictionary<string, string[]> Calls(string wt, string[] pt, string[]? verify = null, string[]? diag = null, string[]? repair = null) => new()
@@ -348,6 +367,107 @@ public class CodeChangeV4Tests
         Assert.True(Directory.Exists(s.G.Worktree));
     }
 
+    // verifier-found implementation defects: direct, single retry of /pass-tests-v2 (no diagnosis)
+
+    private static readonly string[] DirectRetry = [.. Start, "CheckTests", "/verify-v2", "/pass-tests-v2", "CheckTests", "/verify-v2", "Commit"];
+
+    [Fact]
+    public void VerifyV2_ReportsImplementationDefect_NamingRequirementDiscrepancyAndEvidence()
+    {
+        var p = Prompt("verify-v2");
+        Assert.Contains("implementation_defect", p);
+        Assert.Contains("requirement", p, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("discrepancy", p, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task VerifierImplementationDefect_OnGreenSuite_RetriesOnce_ReverifiesAndWaitsForApproval()
+    {
+        using var s = new Scn();
+        var vf = new[] { Emit("fail", "VERIFIER-FINDING-MARKER requirement X missed", "implementation_defect"), Pass };
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {Pass}"], vf));
+
+        Assert.True(s.Code == 0, s.Text);
+        Assert.Equal(DirectRetry, s.Actions);
+        Assert.DoesNotContain("/diagnose-test-failure", s.Actions);
+        Assert.DoesNotContain("/repair-tests", s.Actions);
+        Assert.DoesNotContain("CheckRed", s.Actions);
+        Assert.Equal("awaiting_approval", s.Status);
+        Assert.Equal(s.Before, s.RemoteMain);                        // merge and push stay behind the gate
+        Assert.True(Directory.Exists(s.G.Worktree));
+        Assert.Equal("GOOD v1", File.ReadAllText(Path.Combine(s.G.Worktree, "tests", "t.txt")).Trim());   // tests preserved
+        Assert.Contains("VERIFIER-FINDING-MARKER", s.Text);          // reviewer sees the original finding
+
+        var (code, text) = await s.ApproveAsync();
+        Assert.True(code == 0, text);
+        Assert.Equal("completed", s.Status);
+        Assert.Equal(s.G.Head(), s.RemoteMain);
+    }
+
+    [Fact]
+    public async Task VerifierImplementationDefect_RetryReceivesTheVerifiersEvidence()
+    {
+        using var s = new Scn();
+        var vf = new[] { Emit("fail", "VERIFIER-FINDING-MARKER", "implementation_defect"), Pass };
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {Pass}"], vf));
+
+        var trigger = s.Env.Jobs().First(j => (string)j["action"] == "/verify-v2");
+        var retry = s.Env.Jobs().Where(j => (string)j["action"] == "/pass-tests-v2").Last();
+        var prompt = File.ReadAllText(Path.Combine(s.Env.RunDir, (string)retry["evidence"], "prompt.md"));
+        Assert.Contains((string)trigger["evidence"], prompt);
+        Assert.Contains("intent.md", prompt);
+    }
+
+    [Fact]
+    public async Task VerifierImplementationDefect_RepeatedAfterRetry_RunsNoSecondRetry_AndOpensLoop()
+    {
+        using var s = new Scn();
+        var vf = Emit("fail", "VERIFIER-FINDING-MARKER still missed", "implementation_defect");
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {Pass}"], [vf]));
+
+        Assert.Equal(1, s.Code);
+        Assert.Equal([.. Start, "CheckTests", "/verify-v2", "/pass-tests-v2", "CheckTests", "/verify-v2"], s.Actions);
+        Assert.Equal(2, s.Count("/pass-tests-v2"));
+        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Loops());
+        Assert.True(Directory.Exists(s.G.Worktree));
+        Assert.True(s.G.BranchExists(s.G.RunId));
+        Assert.Equal(s.Before, s.RemoteMain);
+        Assert.DoesNotContain("run.awaiting_approval", s.Env.Events());
+    }
+
+    [Fact]
+    public async Task VerifierImplementationDefect_SharesTheRetryBudgetWithDiagnosis()
+    {
+        using var s = new Scn();
+        // first the suite is red-looking via /pass-tests-v2 diagnosis -> implementation retry, then the verifier also finds a defect
+        var pt = new[] { Emit("fail", "FINDING-MARKER", "suspected_test_defect"), Pass };
+        var vf = Emit("fail", "VERIFIER-FINDING-MARKER", "implementation_defect");
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {pt[0]}", $"{Impl}; {pt[1]}"], [vf], diag: [Diagnose("implementation_defect")]));
+
+        Assert.Equal(1, s.Code);
+        Assert.Equal(2, s.Count("/pass-tests-v2"));   // the one retry was spent by diagnosis
+        Assert.Equal(1, s.Loops());
+        Assert.DoesNotContain("Commit", s.Actions);
+    }
+
+    [Theory]
+    [InlineData("ambiguous_intent")]
+    [InlineData("inconclusive")]
+    [InlineData("")]
+    public async Task VerifierFailure_AmbiguousOrInconclusive_DoesNotTriggerRepair_AndOpensLoop(string reason)
+    {
+        using var s = new Scn();
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {Pass}"], [Emit("fail", "VERIFIER-FINDING-MARKER", reason)]));
+
+        Assert.Equal(1, s.Code);
+        Assert.Equal([.. Start, "CheckTests", "/verify-v2"], s.Actions);
+        Assert.Equal(1, s.Count("/pass-tests-v2"));
+        Assert.Equal(1, s.Loops());
+        Assert.True(Directory.Exists(s.G.Worktree));
+        Assert.Equal(s.Before, s.RemoteMain);
+    }
+
     // 3. bounded, scoped repair
 
     [Theory]
@@ -378,6 +498,30 @@ public class CodeChangeV4Tests
         Assert.Equal(1, s.Loops());
         Assert.Equal(2, s.WorktreeCount);
         Assert.True(Directory.Exists(s.G.Worktree));
+    }
+
+    [Fact]
+    public async Task UnrelatedFailureCannotMakeCheckRedPassWhenTheDiagnosedTestPasses()
+    {
+        using var s = new Scn();
+        const string report = """
+            <TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+              <Results>
+                <UnitTestResult testName="Fixture.ExpectedTest" outcome="Passed" />
+                <UnitTestResult testName="Fixture.OtherTest" outcome="Failed">
+                  <Output><ErrorInfo><Message>MISSING_IMPL</Message></ErrorInfo></Output>
+                </UnitTestResult>
+              </Results>
+            </TestRun>
+            """;
+
+        await s.RunAsync(Calls(WriteTests("BAD v1"), [$"{Impl}; {Emit("fail", "bad test", "suspected_test_defect")}"]), redResults: report);
+
+        Assert.Equal(1, s.Code);
+        Assert.Equal([.. Start, "/diagnose-test-failure", "/repair-tests", "CheckRed"], s.Actions);
+        Assert.Contains("'Fixture.ExpectedTest' did not fail against the base implementation", s.Text);
+        Assert.Equal(1, s.Loops());
+        Assert.Equal(s.Before, s.RemoteMain);
     }
 
     [Fact]

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace SmallFactory;
 
@@ -8,6 +10,8 @@ internal static class RedCheck
     public static async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
     {
         var g = new GitSession(c, ct);
+        var expectation = c.Step.ExpectedRed ?? c.RedCheck;
+        if (expectation is null) return g.Fail("CheckRed needs the exact test name and expected failure from diagnosis or the Flow");
         if (await g.Git("rev-parse", "HEAD") is not { } head) return g.Finish(g.Stop!);
         if (head.ExitCode != 0) return g.Fail("not a git repository");
         if (await g.Git("ls-files", "-m", "-o", "--exclude-standard", "--", "tests") is not { } ls) return g.Finish(g.Stop!);
@@ -24,7 +28,10 @@ internal static class RedCheck
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(tmp, f))!);
                 File.Copy(src, Path.Combine(tmp, f), overwrite: true);
             }
+            var resultsDir = Path.GetFullPath(Path.Combine(c.JobDir, "test-results"));
+            Directory.CreateDirectory(resultsDir);
             var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = tmp };
+            psi.Environment["SMALL_GRAPH_CHECK_RED_RESULTS"] = resultsDir;
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add(c.Step.Command ?? "");
             var r = await Proc.RunAsync(psi, c.Step.Timeout, ct);
@@ -35,10 +42,27 @@ internal static class RedCheck
                 case ProcStatus.Cancelled: return g.Finish(new Interrupted());
                 case ProcStatus.TimedOut: return g.Finish(new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"));
             }
-            var expected = c.Step.ExpectedFailure ?? "";
-            if (r.ExitCode == 0) return g.Fail("the repaired test passes against the base implementation, so it is not red");
-            if (!r.Combined.Contains(expected)) return g.Fail($"the repaired test fails against the base implementation, but not for the expected reason (output lacks '{expected}')");
-            return g.Pass($"red against the base implementation for the expected reason ('{expected}')");
+            var reports = Directory.GetFiles(resultsDir, "*.trx", SearchOption.AllDirectories);
+            if (reports.Length == 0) return g.Fail("CheckRed found no TRX test results");
+
+            var matches = new List<XElement>();
+            foreach (var report in reports)
+            {
+                XElement? run;
+                try { run = XDocument.Load(report).Root; }
+                catch (XmlException e) { return g.Fail($"invalid TRX test results: {e.Message}"); }
+                if (run is null || run.Name.LocalName != "TestRun") return g.Fail("invalid TRX test results: expected TestRun");
+                var ns = run.Name.Namespace;
+                matches.AddRange(run.Elements(ns + "Results").Elements(ns + "UnitTestResult")
+                    .Where(test => (string?)test.Attribute("testName") == expectation.TestName));
+            }
+
+            if (matches.Count == 0) return g.Fail($"TRX results do not show that '{expectation.TestName}' ran");
+            if (r.ExitCode == 0 || matches.Any(test => (string?)test.Attribute("outcome") != "Failed"))
+                return g.Fail($"'{expectation.TestName}' did not fail against the base implementation");
+            if (matches.Any(test => FailureMessage(test)?.Contains(expectation.ExpectedFailure, StringComparison.Ordinal) != true))
+                return g.Fail($"'{expectation.TestName}' failed against the base, but its error message lacks '{expectation.ExpectedFailure}'");
+            return g.Pass($"'{expectation.TestName}' failed against the base for the expected reason ('{expectation.ExpectedFailure}')");
         }
         finally
         {
@@ -49,5 +73,11 @@ internal static class RedCheck
                 await cleanup.Git("worktree", "prune");
             }
         }
+    }
+
+    private static string? FailureMessage(XElement test)
+    {
+        var ns = test.Name.Namespace;
+        return test.Element(ns + "Output")?.Element(ns + "ErrorInfo")?.Element(ns + "Message")?.Value;
     }
 }

@@ -8,7 +8,7 @@ namespace SmallFactory;
 
 public sealed record JobContext(
     Step Step, string JobId, string JobDir, string RunDir, string Workspace,
-    string IntentCopy, string ChangesPath, Journal Journal, string? TriggerEvidence = null);
+    string IntentCopy, string ChangesPath, Journal Journal, string? TriggerEvidence = null, RedExpectation? RedCheck = null);
 
 public interface IRunner
 {
@@ -33,7 +33,7 @@ internal static class Evidence
 /// <summary>Runs an agentic Action through Claude Code (`claude -p`). All harness-specific details live here.</summary>
 public sealed class AgenticRunner(string harness) : IRunner
 {
-    private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"reason":{"type":"string"}},"required":["outcome","summary"],"additionalProperties":false}""";
+    private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"reason":{"type":"string"},"red_check":{"type":"object","properties":{"test_name":{"type":"string"},"expected_failure":{"type":"string"}},"required":["test_name","expected_failure"],"additionalProperties":false}},"required":["outcome","summary"],"additionalProperties":false}""";
 
     public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
     {
@@ -80,10 +80,24 @@ public sealed class AgenticRunner(string harness) : IRunner
             && so.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String
             && so.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
             && o.GetString() is "pass" or "fail")
-            return new Completed(o.GetString() == "pass" ? Outcome.Pass : Outcome.Fail, s.GetString() ?? "",
-                so.TryGetProperty("reason", out var rsn) && rsn.ValueKind == JsonValueKind.String ? rsn.GetString() : null);
+        {
+            RedExpectation? redCheck = null;
+            if (so.TryGetProperty("red_check", out var red))
+            {
+                var name = ReadString(red, "test_name");
+                var expected = ReadString(red, "expected_failure");
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(expected))
+                    return new Failed("red_check requires a nonblank test_name and expected_failure");
+                redCheck = new RedExpectation(name, expected);
+            }
+            return new Completed(o.GetString() == "pass" ? Outcome.Pass : Outcome.Fail, s.GetString() ?? "", ReadString(so, "reason"), redCheck);
+        }
         return new Failed($"harness result has missing or invalid structured_output (subtype {subtype})");
     }
+
+    private static string? ReadString(JsonElement obj, string key) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.String
+            ? val.GetString() : null;
 
     private static string RunContext(JobContext c) => $"""
 

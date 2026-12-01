@@ -34,8 +34,7 @@ recovery:
       - action: /repair-tests
         confine_to: tests/
       - action: CheckRed
-        command: dotnet test
-        expected_failure: "Failed!"
+        command: dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"
     return_to: implement
   retry-implementation:
     max_attempts: 1

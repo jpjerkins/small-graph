@@ -7,7 +7,7 @@ public sealed record Step(
     string Action, bool Agentic, TimeSpan Timeout,
     string? PromptFile, string? Command, string? CoverageDir, double MinLineRate,
     string? Id = null, IReadOnlyList<Outcome>? RouteOn = null,
-    bool ReadOnly = false, string? ConfineTo = null, bool OnlyAfterRecovery = false, string? ExpectedFailure = null)
+    bool ReadOnly = false, string? ConfineTo = null, bool OnlyAfterRecovery = false, RedExpectation? ExpectedRed = null)
 {
     /// <summary>Action name without the leading slash, used for Job ids.</summary>
     public string Slug => Action.TrimStart('/').ToLowerInvariant();
@@ -48,6 +48,7 @@ public sealed class StepDoc
     public bool? ReadOnly { get; set; }
     public string? ConfineTo { get; set; }
     public bool? OnlyAfterRecovery { get; set; }
+    public string? TestName { get; set; }
     public string? ExpectedFailure { get; set; }
 }
 
@@ -111,9 +112,12 @@ public static class FlowLoader
             else if (action == CheckRed)
             {
                 if (string.IsNullOrWhiteSpace(s.Command)) throw new InvalidFlowException($"{at} ({action}): 'command' is required");
-                if (string.IsNullOrWhiteSpace(s.ExpectedFailure)) throw new InvalidFlowException($"{at} ({action}): 'expected_failure' is required");
+                if ((s.TestName is not null || s.ExpectedFailure is not null) &&
+                    (string.IsNullOrWhiteSpace(s.TestName) || string.IsNullOrWhiteSpace(s.ExpectedFailure)))
+                    throw new InvalidFlowException($"{at} ({action}): test_name and expected_failure must be supplied together or obtained from diagnosis");
                 if (s.CoverageDir != null || s.MinLineRate != null) throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckRed}");
-                return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0, ExpectedFailure: s.ExpectedFailure);
+                var expectedRed = s.TestName is null ? null : new RedExpectation(s.TestName, s.ExpectedFailure!);
+                return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0, ExpectedRed: expectedRed);
             }
             else if (action is Commit or Push or MoveToWorktree or MergeToMain or CleanUpWorktree or AwaitApproval)
             {
@@ -135,7 +139,8 @@ public static class FlowLoader
             foreach (var r in s.RouteOn ?? [])
                 route.Add(r switch { "pass" => Outcome.Pass, "fail" => Outcome.Fail, _ => throw new InvalidFlowException($"{at} ({step.Action}): invalid route_on '{r}' (expected pass or fail)") });
             if (s.Id is { } sid && string.IsNullOrWhiteSpace(sid)) throw new InvalidFlowException($"{at} ({step.Action}): id must not be blank");
-            if (s.ExpectedFailure != null && step.Action != CheckRed) throw new InvalidFlowException($"{at} ({step.Action}): expected_failure is only valid for {CheckRed}");
+            if ((s.TestName != null || s.ExpectedFailure != null) && step.Action != CheckRed)
+                throw new InvalidFlowException($"{at} ({step.Action}): test_name and expected_failure are only valid for {CheckRed}");
             if ((s.ReadOnly != null || s.ConfineTo != null) && !step.Agentic) throw new InvalidFlowException($"{at} ({step.Action}): read_only and confine_to are only valid for agentic Actions");
             if (s.OnlyAfterRecovery != null && step.Action != AwaitApproval) throw new InvalidFlowException($"{at} ({step.Action}): only_after_recovery is only valid for {AwaitApproval}");
             if (s.ConfineTo is { } cp && (string.IsNullOrWhiteSpace(cp) || System.IO.Path.IsPathRooted(cp) || cp.Split('/', '\\').Contains("..")))

@@ -164,6 +164,12 @@ At Run start the workspace is snapshotted (relative path to sha256). Before each
 
 The shipped Flow uses **0.80 line rate**: the common "good enough" bar, high enough that a test suite which skips whole behaviors is caught, and low enough not to push the agent toward coverage-padding tests. Cobertura is what `coverlet.collector` emits, so no extra tooling is needed. Line rate rather than branch rate because it is the simpler, more stable measure. This is a first value, to be revisited from Run evidence.
 
+## CheckRed in v4 recovery
+
+After a test repair, `CheckRed` runs its command in a disposable worktree at the base commit with the changed tests overlaid. The v4 diagnosis supplies the exact TRX `testName` and an expected substring of that test's assertion error. A custom Flow can supply the pair as `test_name` and `expected_failure` on the `CheckRed` Step.
+
+Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4 uses `dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"`. The command must exit nonzero and the TRX must record the named test as failed with the expected text in its error message. A missing result, a different test's failure, or a suite summary alone fails the check. The reports remain with the Job evidence.
+
 ## Git Actions
 
 Deterministic Actions with no agent. They take only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are only valid for `CheckTests`. Each runs in the **current workspace** and writes `command-output.txt` (every git command and its output) and `result.md`. Timeout or cancellation is reported as for `CheckTests`.
@@ -239,7 +245,6 @@ Runs are recorded under `.small-graph/runs` in the current directory. Note that 
 ## Limitations
 
 - One harness (Claude Code), sequential Jobs, no retries and no repair loop. A negative Outcome ends the Run.
-- No `CheckRed` Step (proving the tests fail for the right reason is left to the `/write-tests` agent; see [roadmap.md](roadmap.md)).
 - A hard `SIGKILL` of the factory process leaves `run.yaml` saying `running`; the Journal is then the evidence of how far it got.
 - `--permission-mode acceptEdits` plus the `Bash` allow-list means the agent can run **arbitrary shell commands** in the workspace and edit files there. Only point the factory at workspaces you are willing to let an agent modify. Nothing sandboxes the agent from the rest of the machine.
 - Change tracking uses a hardcoded ignore list (see above); edits inside ignored directories are invisible to `changes.md`.

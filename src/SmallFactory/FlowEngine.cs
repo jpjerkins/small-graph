@@ -180,6 +180,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
             var recoveryJobs = new List<JobRecord>(); // Jobs that ran inside a recovery path
             var triggers = new List<JobRecord>();     // main-sequence Jobs whose outcome routed the Run into recovery
             string? triggerEvidence = null;
+            RedExpectation? redCheck = null;
             RunResult Stop(string reason)
             {
                 journal.Write("recovery.stopped", ("path", path), ("reason", reason));
@@ -251,7 +252,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 {
                     File.WriteAllText(changesPath, snapshot.ChangesNow().ToMarkdown());
                     var ctx = new JobContext(step, jobId, jobDir, runDir, step.Action == FlowLoader.MergeToMain ? workspace : current, copy, changesPath, journal,
-                        path is null ? null : triggerEvidence);
+                        path is null ? null : triggerEvidence, path is null ? null : redCheck);
                     result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { result = new Interrupted(); }
@@ -316,6 +317,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                             progress.WriteLine($"{tag} routed to recovery path '{d.Path}' (attempt {attempt}) by rule '{d.Rule}'");
                             if (path is null) triggers.Add(job);
                             triggerEvidence = job.Evidence;
+                            redCheck = result.AsT0.RedCheck;
                             path = d.Path; seq = rp.Steps; i = -1;
                             continue;
                         }
