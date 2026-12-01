@@ -1,0 +1,10 @@
+# Run with finish-v3.sh and the original Run ID. The launcher handles publishing
+# and cleanup after this Flow verifies and commits the recovered worktree.
+name: finish-code-change-v3
+steps:
+  - action: CheckTests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
+    min_line_rate: 0.80
+  - action: /verify
+  - action: Commit

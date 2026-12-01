@@ -18,7 +18,7 @@ A real Run from building small-graph itself, kept to show one lesson: **a Flow i
 ## Files
 
 - `finish.yaml`: the tail Flow, updated to use `Commit` and `Push`. The original used `CommitPush`, which this same Run removed.
-- `actions/verify.md`: the agentic Action the Flow uses. Flows look for actions in `actions/` next to the Flow file, so it is copied here. It is identical to `flows/actions/verify.md`.
+- `actions/verify.md`: the agentic Action the Flow uses. It includes guidance for reviewing changes already present when a tail Flow starts.
 
 ## Running it yourself
 
@@ -26,4 +26,12 @@ Only on a workspace and Intent where the earlier steps already did the work:
 
 ```bash
 small-graph run --flow samples/recovery/finish.yaml --intent <intent.md> --workspace <workspace>
+```
+
+## Finishing a `code-change-v3` Run
+
+After repairing the original worktree, pass its Run ID to the launcher. It uses the original Intent and runs `finish-v3.yaml` to test, verify, and commit the candidate. After the Flow passes, the launcher merges locally, pushes the default branch, and removes the original worktree and branch. A failed Flow or push leaves the worktree available.
+
+```bash
+sh samples/recovery/finish-v3.sh <run-id> [claude-executable]
 ```
