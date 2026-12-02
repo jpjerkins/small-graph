@@ -202,7 +202,11 @@ public sealed class GitEnv : IDisposable
 
     public void Dispose() { try { Directory.Delete(Root, true); } catch (IOException) { } }
 
-    public static Completed Done(JobResult r) => r.Match(c => c, f => throw new Xunit.Sdk.XunitException("Failed: " + f.Reason), _ => throw new Xunit.Sdk.XunitException("Interrupted"));
+    public static Completed Done(JobResult r) => r.Match(
+        c => c,
+        f => throw new Xunit.Sdk.XunitException("Failed: " + f.Reason),
+        _ => throw new Xunit.Sdk.XunitException("Interrupted"),
+        _ => throw new Xunit.Sdk.XunitException("AwaitingAnswers"));
 }
 
 public class CommitRunnerTests

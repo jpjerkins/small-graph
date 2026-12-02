@@ -8,7 +8,8 @@ namespace SmallFactory;
 
 public sealed record JobContext(
     Step Step, string JobId, string JobDir, string RunDir, string Workspace,
-    string IntentCopy, string ChangesPath, Journal Journal, string? TriggerEvidence = null, RedExpectation? RedCheck = null);
+    string IntentCopy, string ChangesPath, Journal Journal, string? TriggerEvidence = null, RedExpectation? RedCheck = null,
+    int Attempt = 1, string? PreviousQuestions = null, string? PreviousHandoff = null);
 
 public interface IRunner
 {
@@ -22,7 +23,8 @@ internal static class Evidence
         var body = r.Match(
             done => $"- Outcome: {done.Outcome.ToString().ToLowerInvariant()}\n- Summary: {done.Summary}\n" + (done.Reason is null ? "" : $"- Reason: {done.Reason}\n"),
             failed => $"- Execution status: failed (Runner failure)\n- Reason: {failed.Reason}\n",
-            _ => "- Execution status: interrupted\n");
+            _ => "- Execution status: interrupted\n",
+            w => $"- Execution status: awaiting answers\n- Questions: {w.Questions}\n- Handoff: {w.Handoff}\n");
         File.WriteAllText(Path.Combine(c.JobDir, "result.md"), $"# {c.Step.Action}\n\n{body}{details}");
         return r;
     }
@@ -33,12 +35,20 @@ internal static class Evidence
 /// <summary>Runs an agentic Action through Claude Code (`claude -p`). All harness-specific details live here.</summary>
 public sealed class AgenticRunner(string harness) : IRunner
 {
-    private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail"]},"summary":{"type":"string"},"reason":{"type":"string"},"red_check":{"type":"object","properties":{"test_name":{"type":"string"},"expected_failure":{"type":"string"}},"required":["test_name","expected_failure"],"additionalProperties":false}},"required":["outcome","summary"],"additionalProperties":false}""";
+    private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail","needs_answers"]},"questions":{"type":"string"},"handoff":{"type":"string"},"summary":{"type":"string"},"reason":{"type":"string"},"red_check":{"type":"object","properties":{"test_name":{"type":"string"},"expected_failure":{"type":"string"}},"required":["test_name","expected_failure"],"additionalProperties":false}},"required":["outcome","summary"],"additionalProperties":false}""";
 
     public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
     {
-        var prompt = File.ReadAllText(c.Step.PromptFile ?? throw new InvalidOperationException("agentic Step without prompt file")) + RunContext(c);
-        File.WriteAllText(Path.Combine(c.JobDir, "prompt.md"), prompt);
+        var skill = Environment.GetEnvironmentVariable("SMALL_GRAPH_HOME") is { Length: > 0 } home ? Path.Combine(home, "skills", "ask-questions", "SKILL.md") : null;
+        if (skill is null || !File.Exists(skill))
+            return Evidence.Record(c, new Failed($"ask-questions skill not found at {skill ?? "$SMALL_GRAPH_HOME/skills/ask-questions/SKILL.md"} (set SMALL_GRAPH_HOME to the small-graph checkout)"));
+        var attemptDir = Path.Combine(c.JobDir, $"attempt-{c.Attempt}");
+        Directory.CreateDirectory(attemptDir);
+        // Each attempt keeps its own evidence; the Job directory shows the latest.
+        void Save(string name, string text) { File.WriteAllText(Path.Combine(attemptDir, name), text); File.WriteAllText(Path.Combine(c.JobDir, name), text); }
+        var prompt = File.ReadAllText(c.Step.PromptFile ?? throw new InvalidOperationException("agentic Step without prompt file")) + RunContext(c, skill, attemptDir);
+        Save("prompt.md", prompt);
+        var started = DateTime.UtcNow;
 
         var psi = new ProcessStartInfo(harness) { WorkingDirectory = c.Workspace };
         foreach (var a in new[] { "-p", prompt, "--output-format", "json", "--json-schema", Schema,
@@ -46,20 +56,20 @@ public sealed class AgenticRunner(string harness) : IRunner
             psi.ArgumentList.Add(a);
 
         var r = await Proc.RunAsync(psi, c.Step.Timeout, ct);
-        File.WriteAllText(Path.Combine(c.JobDir, "harness-output.json"), r.Stdout);
-        File.WriteAllText(Path.Combine(c.JobDir, "stderr.txt"), r.Stderr);
+        Save("harness-output.json", r.Stdout);
+        Save("stderr.txt", r.Stderr);
 
         JobResult result = r.Status switch
         {
             ProcStatus.NotStarted => new Failed($"harness not found or not executable: {harness} ({r.Error})"),
             ProcStatus.Cancelled => new Interrupted(),
             ProcStatus.TimedOut => new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"),
-            _ => Interpret(r, c),
+            _ => Interpret(r, c, started),
         };
         return Evidence.Record(c, result);
     }
 
-    private static JobResult Interpret(ProcResult r, JobContext c)
+    private static JobResult Interpret(ProcResult r, JobContext c, DateTime started)
     {
         if (r.ExitCode != 0) return new Failed($"harness exited with exit code {r.ExitCode}: {Evidence.Tail(r.Stderr)}");
         JsonElement root;
@@ -79,8 +89,9 @@ public sealed class AgenticRunner(string harness) : IRunner
         if (root.TryGetProperty("structured_output", out var so) && so.ValueKind == JsonValueKind.Object
             && so.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String
             && so.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
-            && o.GetString() is "pass" or "fail")
+            && o.GetString() is "pass" or "fail" or "needs_answers")
         {
+            if (o.GetString() == "needs_answers") return AwaitAnswers(so, c, started);
             RedExpectation? redCheck = null;
             if (so.TryGetProperty("red_check", out var red))
             {
@@ -95,11 +106,36 @@ public sealed class AgenticRunner(string harness) : IRunner
         return new Failed($"harness result has missing or invalid structured_output (subtype {subtype})");
     }
 
+    /// <summary>The Runner, not the schema, decides whether a needs_answers result is acceptable.</summary>
+    private static JobResult AwaitAnswers(JsonElement so, JobContext c, DateTime started)
+    {
+        var paths = new List<string>();
+        foreach (var field in new[] { "questions", "handoff" })
+        {
+            var rel = ReadString(so, field);
+            if (string.IsNullOrWhiteSpace(rel)) return new Failed($"needs_answers requires a {field} path");
+            if (Path.IsPathRooted(rel) || rel.Split('/', '\\').Contains(".."))
+                return new Failed($"needs_answers {field} path must be relative to the Run directory, without '..': {rel}");
+            var full = Path.Combine(c.RunDir, rel);
+            if (!File.Exists(full)) return new Failed($"needs_answers {field} file does not exist: {rel}");
+            if (File.GetLastWriteTimeUtc(full) < started) return new Failed($"needs_answers {field} file was not written during this attempt (stale): {rel}");
+            paths.Add(rel);
+        }
+        try
+        {
+            var list = QuestionList.Parse(File.ReadAllText(Path.Combine(c.RunDir, paths[0])));
+            list.Validate();
+            if (c.PreviousQuestions is { } prev) list.CheckCarriedOver(QuestionList.Parse(File.ReadAllText(Path.Combine(c.RunDir, prev))));
+        }
+        catch (InvalidQuestionsException e) { return new Failed($"{e.Message} ({paths[0]})"); }
+        return new AwaitingAnswers(paths[0], paths[1]);
+    }
+
     private static string? ReadString(JsonElement obj, string key) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.String
             ? val.GetString() : null;
 
-    private static string RunContext(JobContext c) => $"""
+    private static string RunContext(JobContext c, string skill, string attemptDir) => $"""
 
 
         ## Run context
@@ -108,8 +144,17 @@ public sealed class AgenticRunner(string harness) : IRunner
         - Workspace (your working directory): `{c.Workspace}`
         - Changes since Run start: `{c.ChangesPath}`
         - Earlier Jobs' evidence: `{Path.Combine(c.RunDir, "jobs")}`{(c.TriggerEvidence is null ? "" : $"\n- Triggering Job's evidence (what routed the Run here): `{Path.Combine(c.RunDir, c.TriggerEvidence)}`")}
+        - Attempt {c.Attempt}; write this attempt's files here: `{attemptDir}`
+        - If you need a decision you cannot make, `Read` the ask-questions skill first: `{skill}`{Resuming(c)}
 
-        Your final answer is the structured Outcome: `outcome` is `pass` or `fail`, and `summary` explains it.
+        Your final answer is the structured Outcome: `outcome` is `pass`, `fail` or `needs_answers`, and `summary` explains it.
+        """;
+
+    private static string Resuming(JobContext c) => c.PreviousHandoff is null ? "" : $"""
+
+        - This attempt resumes the Job after its questions were answered. Read the handoff first: `{Path.Combine(c.RunDir, c.PreviousHandoff)}`
+        - Then read the answered questions: `{Path.Combine(c.RunDir, c.PreviousQuestions ?? "")}`
+        - Then continue the work, following the handoff's section "## Next steps for resuming the job when answers are provided".
         """;
 }
 

@@ -18,9 +18,21 @@ public sealed class TestEnv : IDisposable
     public string Intent => Path.Combine(Root, "intent.md");
     public string FlowFile => Path.Combine(FlowDir, "flow.yaml");
     public string Harness { get; set; }
+    private readonly string? _oldHome = Environment.GetEnvironmentVariable("SMALL_GRAPH_HOME");
+
+    /// <summary>The repository root (holds SmallFactory.slnx, skills/ and docs/).</summary>
+    public static string RepoRoot { get; } = FindRepoRoot();
+
+    private static string FindRepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "SmallFactory.slnx"))) return d.FullName;
+        throw new InvalidOperationException("repository root not found");
+    }
 
     public TestEnv()
     {
+        Environment.SetEnvironmentVariable("SMALL_GRAPH_HOME", RepoRoot); // agentic prompts resolve skills/ask-questions via SMALL_GRAPH_HOME
         Directory.CreateDirectory(Workspace);
         Directory.CreateDirectory(Path.Combine(FlowDir, "actions"));
         File.WriteAllText(Intent, "# Intent\nDo the thing.\n");
@@ -92,5 +104,9 @@ public sealed class TestEnv : IDisposable
         try { return !Process.GetProcessById(pid).HasExited; } catch (ArgumentException) { return false; }
     }
 
-    public void Dispose() { try { Directory.Delete(Root, true); } catch (IOException) { } }
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("SMALL_GRAPH_HOME", _oldHome);
+        try { Directory.Delete(Root, true); } catch (IOException) { }
+    }
 }

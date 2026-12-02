@@ -38,6 +38,39 @@ The final line is one of `Run <id> completed: pass`, `Run <id> ended: fail at <A
 | 3 | Invalid usage, invalid Flow, or missing inputs. Validated **before** any Run record is created. |
 | 130 | Interrupted (Ctrl+C or SIGTERM): the child process tree is killed, the interruption is recorded. |
 
+## resume
+
+```
+small-graph resume <run-id> [--runs-dir <dir>] [--harness <path>]
+```
+
+Continues a Run whose status is `awaiting_answers`: a Job returned `needs_answers` and wrote a questions YAML and a handoff (see the `ask-questions` skill). `resume` starts a fresh invocation of the same Job, with the same Job id and the next `attempt-<n>` directory, in the preserved workspace. The invocation reads the handoff first, the answered YAML second, then continues.
+
+It refuses, exit 1, with one stderr line, when:
+
+- `error: cannot resume <run-id>: blocking question <qid> has no complete answer`
+- `error: cannot resume <run-id>: candidate changed since handoff`
+
+Otherwise it uses the exit codes of `run` (0 / 1 / 2 / 130); 0 includes the Run waiting for answers again.
+
+## Answering questions
+
+The questions YAML (`jobs/<job-id>/attempt-<n>/questions-<step-id>-<timestamp>.yaml`) is canonical. To answer by hand, route each question to the Desk that can answer it, using the handoff for context (anyone answering must not act on its "Next steps" section). Then edit only that question's entry:
+
+```yaml
+- id: q1
+  status: answered          # open | partial | answered
+  recipient: data-desk      # who the question went to
+  answer: Postgres          # nonblank when answered
+  answered_by: Dana         # who supplied it; nonblank when answered
+```
+
+- `answered` needs a nonblank `answer` and `answered_by`.
+- `partial` keeps the partial `answer` and counts as open.
+- Other questions stay as they are. Answer replies one at a time.
+- `resume` proceeds once every `blocking: true` question is `answered`. Open nonblocking questions do not block.
+- If an answer changes what the Intent requires, revise the Intent and start a linked follow-up Run instead.
+
 ## capacity-check
 
 ```

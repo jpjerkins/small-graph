@@ -15,6 +15,8 @@ public static class Cli
 
         Usage: small-graph approve <run-id> [--runs-dir <dir>] [--harness <claude-executable>]
 
+        Usage: small-graph resume <run-id> [--runs-dir <dir>] [--harness <claude-executable>]
+
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
 
@@ -23,8 +25,8 @@ public static class Cli
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
         if (args.Length > 0 && args[0] == "loops") return await LoopsCommand(args, @out, err, ct);
         if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
-        var approve = args.Length > 0 && args[0] == "approve";
-        if (approve && (args.Length < 2 || args[1].StartsWith("--"))) return Usage3(err, "approve needs a run id");
+        var approve = args.Length > 0 && args[0] is "approve" or "resume";
+        if (approve && (args.Length < 2 || args[1].StartsWith("--"))) return Usage3(err, $"{args[0]} needs a run id");
         var opts = new Dictionary<string, string>();
         if (args.Length == 0 || (args[0] != "run" && !approve)) return Usage3(err, args.Length == 0 ? "missing command" : $"unknown command '{args[0]}'");
         for (var i = approve ? 2 : 1; i < args.Length; i += 2)
@@ -33,7 +35,7 @@ public static class Cli
             if (i + 1 >= args.Length) return Usage3(err, $"option {args[i]} needs a value");
             opts[args[i]] = args[i + 1];
         }
-        if (approve) return await ApproveAsync(args[1], opts, @out, err, ct);
+        if (approve) return await ApproveAsync(args[1], opts, @out, err, ct, args[0] == "resume");
         foreach (var required in new[] { "--flow", "--intent", "--workspace" })
             if (!opts.ContainsKey(required)) return Usage3(err, $"missing required option {required}");
 
@@ -54,11 +56,13 @@ public static class Cli
         return Report(result, @out, err);
     }
 
-    private static async Task<int> ApproveAsync(string runId, Dictionary<string, string> opts, TextWriter @out, TextWriter err, CancellationToken ct)
+    private static async Task<int> ApproveAsync(string runId, Dictionary<string, string> opts, TextWriter @out, TextWriter err, CancellationToken ct, bool resume)
     {
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var harness = opts.GetValueOrDefault("--harness") ?? "claude";
-        try { return Report(await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out).ApproveAsync(runId, runsDir, ct), @out, err); }
+        if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness);
+        var engine = new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out);
+        try { return Report(await (resume ? engine.ResumeAsync(runId, runsDir, ct) : engine.ApproveAsync(runId, runsDir, ct)), @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }
 
@@ -67,7 +71,7 @@ public static class Cli
         var id = result.RunId;
         switch (result.Status)
         {
-            case ExecStatus.AwaitingApproval: return 0;
+            case ExecStatus.AwaitingApproval or ExecStatus.AwaitingAnswers: return 0;
             case ExecStatus.Completed when result.Outcome == Outcome.Pass:
                 @out.WriteLine($"Run {id} completed: pass"); return 0;
             case ExecStatus.Completed:

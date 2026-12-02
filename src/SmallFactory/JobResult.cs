@@ -15,5 +15,8 @@ public sealed record Failed(string Reason);
 
 public sealed record Interrupted;
 
+/// <summary>The agent needs decisions before it can continue; both paths are relative to the Run directory.</summary>
+public sealed record AwaitingAnswers(string Questions, string Handoff);
+
 [GenerateOneOf]
-public partial class JobResult : OneOfBase<Completed, Failed, Interrupted>;
+public partial class JobResult : OneOfBase<Completed, Failed, Interrupted, AwaitingAnswers>;

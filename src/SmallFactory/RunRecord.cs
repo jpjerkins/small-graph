@@ -17,6 +17,9 @@ public sealed class JobRecord
     public string Started { get; set; } = "";
     public string? Ended { get; set; }
     public string Evidence { get; set; } = "";
+    public int? Attempt { get; set; }
+    public string? Questions { get; set; }
+    public string? Handoff { get; set; }
 }
 
 public sealed class StepRecord
@@ -53,6 +56,14 @@ public sealed class ApprovalRecord
     public List<StepRecord> Steps { get; set; } = [];
 }
 
+/// <summary>What a Run waiting for answers needs to resume: the Step to re-enter, where the work is, and a digest of the handed-off candidate.</summary>
+public sealed class AwaitingRecord
+{
+    public int StepIndex { get; set; }
+    public string Current { get; set; } = "";
+    public string Digest { get; set; } = "";
+}
+
 /// <summary>The YAML Run record; rewritten atomically at every state change.</summary>
 public sealed class RunRecord
 {
@@ -71,6 +82,7 @@ public sealed class RunRecord
     public string? Ended { get; set; }
     public string? Reason { get; set; }
     public ApprovalRecord? Approval { get; set; }
+    public AwaitingRecord? Awaiting { get; set; }
     public List<JobRecord> Jobs { get; set; } = [];
 
     public static RunRecord Load(string path) =>

@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 
 namespace SmallFactory;
 
-public enum ExecStatus { Running, Completed, Failed, Interrupted, AwaitingApproval }
+public enum ExecStatus { Running, Completed, Failed, Interrupted, AwaitingApproval, AwaitingAnswers }
 
 public sealed class ApprovalRefusedException(string message, int code) : Exception(message) { public int Code { get; } = code; }
 
@@ -87,6 +87,40 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         return await DriveAsync(run, a.Steps.Select(s => s.ToStep()).ToList(), a.NextStep, run.Workspace, runsDir, journal, ct, a.Current);
     }
 
+    private static string Digest(Dictionary<string, string> hashes) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join("\n", hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}:{kv.Value}"))))).ToLowerInvariant();
+
+    /// <summary>Starts a fresh invocation of the Job that is waiting for answers, once its blocking questions are answered.</summary>
+    public async Task<RunResult> ResumeAsync(string runId, string runsDir, CancellationToken ct)
+    {
+        var yamlPath = Path.Combine(runsDir, runId, "run.yaml");
+        if (!File.Exists(yamlPath)) throw new ApprovalRefusedException($"no such run '{runId}' in {runsDir}", 3);
+        var run = RunRecord.Load(yamlPath);
+        if (run.Status != "awaiting_answers" || run.Awaiting is not { } w || run.Jobs.LastOrDefault(j => j.Status == "awaiting_answers") is not { Questions: { } qPath } job)
+            throw new ApprovalRefusedException($"run {runId} is not awaiting answers (status: {run.Status})", 1);
+
+        QuestionList list;
+        try { list = QuestionList.Parse(File.ReadAllText(Path.Combine(runsDir, runId, qPath))); }
+        catch (InvalidQuestionsException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 1); }
+        if (list.FirstIncompleteBlocking() is { } qid)
+            throw new ApprovalRefusedException($"cannot resume {runId}: blocking question {qid} has no complete answer", 1);
+        if (Digest(WorkspaceSnapshot.Take(w.Current, runsDir).Hashes()) != w.Digest)
+            throw new ApprovalRefusedException($"cannot resume {runId}: candidate changed since handoff", 1);
+
+        Flow flow;
+        try { flow = FlowLoader.Load(run.Flow); }
+        catch (InvalidFlowException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 3); }
+
+        using var journal = new Journal(Path.Combine(runsDir, runId, "journal.jsonl"));
+        journal.Write("run.resumed", ("run", runId), ("job", job.Id), ("attempt", (job.Attempt ?? 1) + 1));
+        run.Status = "running";
+        run.Awaiting = null;
+        run.Save(yamlPath);
+        progress.WriteLine($"Run {runId} resuming {job.Id}");
+        return await DriveAsync(run, flow.Steps, w.StepIndex, run.Workspace, runsDir, journal, ct, w.Current == run.Workspace ? null : w.Current, flow, job);
+    }
+
     private sealed record Decision(string? Rule, string? Path, string? Problem);
 
     /// <summary>Asks the RulesEngine policy which recovery path (a rule's SuccessEvent) applies; exactly one rule must match.</summary>
@@ -147,7 +181,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
     }
 
     private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace, string runsDir,
-        Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null)
+        Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null, JobRecord? continuing = null)
     {
         var id = run.Id;
         var runDir = Path.Combine(runsDir, id);
@@ -220,20 +254,27 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 }
                 if (ct.IsCancellationRequested) return Finish(ExecStatus.Interrupted, null, step.Action, $"interrupted before {step.Action}");
 
-                var jobId = path is null ? $"{i + 1}-{step.Slug}" : $"{path}-{attempts[path]}-{i + 1}-{step.Slug}";
-                for (var n = 2; run.Jobs.Any(j => j.Id == jobId); n++) jobId = $"{jobId.Split('~')[0]}~{n}"; // a re-run Step gets its own evidence
+                var jobId = continuing?.Id ?? (path is null ? $"{i + 1}-{step.Slug}" : $"{path}-{attempts[path]}-{i + 1}-{step.Slug}");
+                if (continuing is null)
+                    for (var n = 2; run.Jobs.Any(j => j.Id == jobId); n++) jobId = $"{jobId.Split('~')[0]}~{n}"; // a re-run Step gets its own evidence
                 var tag = $"[{(path is null ? "" : path + " ")}{i + 1}/{seq.Count}] {step.Action}";
                 var jobDir = Path.Combine(jobsDir, jobId);
                 Directory.CreateDirectory(jobDir);
                 var changesPath = Path.Combine(jobDir, "changes.md");
-                var job = new JobRecord
+                // A resumed Job keeps its identity; only the attempt advances.
+                var job = continuing ?? new JobRecord
                 {
                     Id = jobId, Action = step.Action, Runner = step.Agentic ? "agentic" : "deterministic",
                     Started = Now(), Evidence = $"jobs/{jobId}",
                 };
-                run.Jobs.Add(job);
+                var jobAttempt = (job.Attempt ?? 0) + 1;
+                var (prevQuestions, prevHandoff) = (continuing?.Questions, continuing?.Handoff);
+                continuing = null;
+                if (step.Agentic) job.Attempt = jobAttempt;
+                job.Status = "running"; job.Ended = null;
+                if (!run.Jobs.Contains(job)) run.Jobs.Add(job);
                 run.Save(yamlPath);
-                journal.Write("job.started", ("job", jobId), ("action", step.Action), ("runner", job.Runner));
+                journal.Write("job.started", ("job", jobId), ("action", step.Action), ("runner", job.Runner), ("attempt", job.Attempt));
                 progress.WriteLine($"{tag} ({job.Runner}) started");
                 var clock = System.Diagnostics.Stopwatch.StartNew();
 
@@ -252,7 +293,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 {
                     File.WriteAllText(changesPath, snapshot.ChangesNow().ToMarkdown());
                     var ctx = new JobContext(step, jobId, jobDir, runDir, step.Action == FlowLoader.MergeToMain ? workspace : current, copy, changesPath, journal,
-                        path is null ? null : triggerEvidence, path is null ? null : redCheck);
+                        path is null ? null : triggerEvidence, path is null ? null : redCheck, jobAttempt, prevQuestions, prevHandoff);
                     result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { result = new Interrupted(); }
@@ -260,6 +301,9 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
 
                 // Ctrl+C hits the whole process group, so a child can die before Proc sees the token: cancelled means interrupted.
                 if (ct.IsCancellationRequested && !result.IsT0) result = new Interrupted();
+
+                // ponytail: recovery state (attempt counts, trigger evidence) is not persisted, so a recovery Job cannot wait yet.
+                if (result.IsT3 && path != null) result = new Failed($"{step.Action} asked for answers inside recovery path '{path}', which cannot wait yet");
 
                 if (!result.IsT2 && (Hash(intentPath) != intentHash || Hash(copy) != intentHash))
                     result = new Failed("Intent modified during Run");
@@ -292,12 +336,13 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 (ExecStatus status, Outcome? outcome, string? text, string? why) = result.Match<(ExecStatus, Outcome?, string?, string?)>(
                     c => (ExecStatus.Completed, c.Outcome, c.Summary, c.Reason),
                     f => (ExecStatus.Failed, null, f.Reason, null),
-                    _ => (ExecStatus.Interrupted, null, null, null));
+                    _ => (ExecStatus.Interrupted, null, null, null),
+                    _ => (ExecStatus.AwaitingAnswers, null, null, null));
                 last = job;
                 if (path != null) recoveryJobs.Add(job);
-                job.Status = Lower(status);
+                job.Status = status == ExecStatus.AwaitingAnswers ? "awaiting_answers" : Lower(status);
                 job.Outcome = outcome is { } oc ? Lower(oc) : null;
-                if (status == ExecStatus.Completed) { job.Summary = text; job.Reason = why; } else job.Reason = text;
+                if (status == ExecStatus.Completed) { job.Summary = text; job.Reason = why; } else if (status != ExecStatus.AwaitingAnswers) job.Reason = text;
                 run.Save(yamlPath);
 
                 switch (status)
@@ -331,6 +376,19 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                         }
                         else if (step.Action == FlowLoader.MergeToMain) { current = workspace; snapshot = original; }
                         continue;
+                    case ExecStatus.AwaitingAnswers:
+                    {
+                        var w = result.AsT3;
+                        job.Questions = w.Questions; job.Handoff = w.Handoff;
+                        run.Awaiting = new AwaitingRecord { StepIndex = i, Current = current, Digest = Digest(snapshot.Hashes()) };
+                        run.Status = "awaiting_answers";
+                        run.Save(yamlPath);
+                        journal.Write("job.awaiting_answers", ("job", jobId), ("attempt", jobAttempt), ("questions", w.Questions), ("handoff", w.Handoff));
+                        journal.Write("run.awaiting_answers", ("run", id), ("job", jobId), ("attempt", jobAttempt));
+                        progress.WriteLine($"{tag} awaiting answers in {took}");
+                        progress.WriteLine($"Run {id} awaiting answers\n  questions: {Path.Combine(runDir, w.Questions)}\n  handoff: {Path.Combine(runDir, w.Handoff)}\n  resume with: small-graph resume {id}");
+                        return new RunResult(id, ExecStatus.AwaitingAnswers, null, null, null);
+                    }
                     case ExecStatus.Failed:
                         journal.Write("job.failed", ("job", jobId), ("reason", text));
                         progress.WriteLine($"{tag} failed: {text}");
