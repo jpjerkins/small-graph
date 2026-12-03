@@ -12,6 +12,7 @@ public static partial class FlowLoader
         {
             Id = s.Id, RouteOn = s.RouteOn is null ? null : route, ReadOnly = s.ReadOnly == true,
             ConfineTo = s.ConfineTo is null ? null : s.ConfineTo.TrimEnd('/') + "/", OnlyAfterRecovery = s.OnlyAfterRecovery == true,
+            Frozen = s.Frozen == true,
         };
     }
 
@@ -35,6 +36,8 @@ public static partial class FlowLoader
             throw new InvalidFlowException($"{at} ({step.Action}): test_name and expected_failure are only valid for {CheckRed}");
         if (s.BaseCommit != null && step.Action != CheckRed)
             throw new InvalidFlowException($"{at} ({step.Action}): base_commit is only valid for {CheckRed}");
+        if (s.Frozen != null && step.Action != CheckTestInventory)
+            throw new InvalidFlowException($"{at} ({step.Action}): frozen is only valid for {CheckTestInventory}");
         if ((s.ReadOnly != null || s.ConfineTo != null) && !step.Agentic)
             throw new InvalidFlowException($"{at} ({step.Action}): read_only and confine_to are only valid for agentic Actions");
         if (s.OnlyAfterRecovery != null && step.Action != AwaitApproval)
@@ -57,10 +60,11 @@ public static partial class FlowLoader
         if (action.StartsWith('/')) return ParseAgentic(s, action, at, dir);
         else if (action == CheckTests) return ParseCheckTests(s, action, at);
         else if (action == CheckRed) return ParseCheckRed(s, action, at);
+        else if (action == CheckTestInventory) return ParseCheckTestInventory(s, action, at);
         else if (action is Commit or Push or MoveToWorktree or MergeToMain or CleanUpWorktree or AwaitApproval)
             return ParseDeterministic(s, action, at, earlier);
         else throw new InvalidFlowException($"{at}: unknown action '{action}' (agentic Actions start with '/'; the deterministic Actions are " +
-            $"{CheckTests}, {CheckRed}, {Commit}, {Push}, {MoveToWorktree}, {MergeToMain}, {CleanUpWorktree} and {AwaitApproval})");
+            $"{CheckTests}, {CheckRed}, {CheckTestInventory}, {Commit}, {Push}, {MoveToWorktree}, {MergeToMain}, {CleanUpWorktree} and {AwaitApproval})");
     }
 
     private static Step ParseAgentic(StepDoc s, string action, string at, string dir)
@@ -98,6 +102,14 @@ public static partial class FlowLoader
         var expectedRed = s.TestName is null ? null : new RedExpectation(s.TestName, s.ExpectedFailure!);
         return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0,
             ExpectedRed: expectedRed, RedBaseCommit: s.BaseCommit);
+    }
+
+    private static Step ParseCheckTestInventory(StepDoc s, string action, string at)
+    {
+        if (string.IsNullOrWhiteSpace(s.Command)) throw new InvalidFlowException($"{at} ({action}): 'command' is required");
+        if (s.CoverageDir != null || s.MinLineRate != null)
+            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckTestInventory}");
+        return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0);
     }
 
     private static Step ParseDeterministic(StepDoc s, string action, string at, IReadOnlyList<Step> earlier)
