@@ -14,7 +14,7 @@ namespace SmallFactory.Tests;
 /// </list>
 /// The scripted "project" is: tests/t.txt must contain GOOD, tests/fixtures/f.txt must not contain BAD, src/impl.txt must exist.
 /// </summary>
-public class CodeChangeV4Tests
+public partial class CodeChangeV4Tests
 {
     private static string RepoRoot()
     {
