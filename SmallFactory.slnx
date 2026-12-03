@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/SmallFactory.Domain/SmallFactory.Domain.csproj" />
     <Project Path="src/SmallFactory/SmallFactory.csproj" />
   </Folder>
   <Folder Name="/tests/">
