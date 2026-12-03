@@ -7,7 +7,7 @@ steps:
     id: implement
     route_on: [fail]
   - action: CheckTests
-    id: tests
+    id: check-tests
     command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
     coverage_dir: .small-graph-coverage
     min_line_rate: 0.80
@@ -41,4 +41,4 @@ recovery:
     steps:
       - action: /pass-tests-v2
         route_on: [fail]
-    return_to: tests
+    return_to: check-tests
