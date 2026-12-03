@@ -62,6 +62,19 @@ public sealed class AwaitingRecord
     public int StepIndex { get; set; }
     public string Current { get; set; } = "";
     public string Digest { get; set; } = "";
+    // Everything below is absent from records written before recovery Jobs could wait.
+    /// <summary>The workspace hashes that changes are measured against; a fresh process cannot retake them.</summary>
+    public Dictionary<string, string>? Baseline { get; set; }
+    /// <summary>The files a confined Job may touch, fixed before its first attempt (their original copies stay in its Job directory).</summary>
+    public List<string>? Allowed { get; set; }
+    /// <summary>The recovery path StepIndex points into; null for the main sequence.</summary>
+    public string? Path { get; set; }
+    public Dictionary<string, int> Attempts { get; set; } = [];
+    public List<string> TriggerJobs { get; set; } = [];
+    public List<string> RecoveryJobs { get; set; } = [];
+    public string? TriggerEvidence { get; set; }
+    public string? RedTestName { get; set; }
+    public string? RedExpectedFailure { get; set; }
 }
 
 /// <summary>The YAML Run record; rewritten atomically at every state change.</summary>

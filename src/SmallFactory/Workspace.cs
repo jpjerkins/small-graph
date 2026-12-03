@@ -33,13 +33,17 @@ public sealed class WorkspaceSnapshot
     private WorkspaceSnapshot(string root, string? runsDir, Dictionary<string, string> start)
     { _root = root; _runsDir = runsDir; _start = start; }
 
-    public static WorkspaceSnapshot Take(string root, string runsDir)
+    /// <param name="start">A baseline recorded earlier; by default the tree as it is now.</param>
+    public static WorkspaceSnapshot Take(string root, string runsDir, Dictionary<string, string>? start = null)
     {
         var runs = Path.GetFullPath(runsDir).TrimEnd(Path.DirectorySeparatorChar);
-        var s = new WorkspaceSnapshot(root, runs, []);
-        foreach (var kv in s.Scan()) s._start[kv.Key] = kv.Value;
+        var s = new WorkspaceSnapshot(root, runs, start ?? []);
+        if (start is null)
+            foreach (var kv in s.Scan()) s._start[kv.Key] = kv.Value;
         return s;
     }
+
+    public Dictionary<string, string> Baseline => new(_start);
 
     public Changes ChangesNow()
     {

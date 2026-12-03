@@ -111,6 +111,8 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         Flow flow;
         try { flow = FlowLoader.Load(run.Flow); }
         catch (InvalidFlowException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 3); }
+        if (w.Path is { } p && flow.Recovery?.ContainsKey(p) != true)
+            throw new ApprovalRefusedException($"cannot resume {runId}: flow no longer declares recovery path '{p}'", 3);
 
         using var journal = new Journal(Path.Combine(runsDir, runId, "journal.jsonl"));
         journal.Write("run.resumed", ("run", runId), ("job", job.Id), ("attempt", (job.Attempt ?? 1) + 1));
@@ -118,7 +120,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
         run.Awaiting = null;
         run.Save(yamlPath);
         progress.WriteLine($"Run {runId} resuming {job.Id}");
-        return await DriveAsync(run, flow.Steps, w.StepIndex, run.Workspace, runsDir, journal, ct, w.Current == run.Workspace ? null : w.Current, flow, job);
+        return await DriveAsync(run, flow.Steps, w.StepIndex, run.Workspace, runsDir, journal, ct, w.Current == run.Workspace ? null : w.Current, flow, (w, job));
     }
 
     private sealed record Decision(string? Rule, string? Path, string? Problem);
@@ -181,8 +183,10 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
     }
 
     private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace, string runsDir,
-        Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null, JobRecord? continuing = null)
+        Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null, (AwaitingRecord Wait, JobRecord Job)? resumed = null)
     {
+        var wait = resumed?.Wait;
+        var continuing = resumed?.Job;
         var id = run.Id;
         var runDir = Path.Combine(runsDir, id);
         var jobsDir = Path.Combine(runDir, "jobs");
@@ -204,17 +208,18 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
 
         try
         {
-            var original = WorkspaceSnapshot.Take(workspace, runsDir);
+            var original = WorkspaceSnapshot.Take(workspace, runsDir, resumeAt is null ? wait?.Baseline : null);
             var current = resumeAt ?? workspace; // pushd/popd: MoveToWorktree enters the worktree, MergeToMain returns
-            var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, runsDir);
-            var attempts = new Dictionary<string, int>(); // entries per recovery path, per Run
-            var seq = steps; // the main sequence, or the steps of the recovery path being run
-            string? path = null;
+            var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, runsDir, wait?.Baseline);
+            var attempts = new Dictionary<string, int>(wait?.Attempts ?? []); // entries per recovery path, per Run
+            var path = wait?.Path;
+            var seq = path is null ? steps : routing!.Recovery![path].Steps; // the main sequence, or the steps of the recovery path being run
             JobRecord? last = null;
-            var recoveryJobs = new List<JobRecord>(); // Jobs that ran inside a recovery path
-            var triggers = new List<JobRecord>();     // main-sequence Jobs whose outcome routed the Run into recovery
-            string? triggerEvidence = null;
-            RedExpectation? redCheck = null;
+            List<JobRecord> Recorded(List<string>? ids) => (ids ?? []).Select(x => run.Jobs.Single(j => j.Id == x)).ToList();
+            var recoveryJobs = Recorded(wait?.RecoveryJobs); // Jobs that ran inside a recovery path
+            var triggers = Recorded(wait?.TriggerJobs);      // main-sequence Jobs whose outcome routed the Run into recovery
+            var triggerEvidence = wait?.TriggerEvidence;
+            var redCheck = wait is { RedTestName: { } test, RedExpectedFailure: { } failure } ? new RedExpectation(test, failure) : null;
             RunResult Stop(string reason)
             {
                 journal.Write("recovery.stopped", ("path", path), ("reason", reason));
@@ -269,6 +274,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 };
                 var jobAttempt = (job.Attempt ?? 0) + 1;
                 var (prevQuestions, prevHandoff) = (continuing?.Questions, continuing?.Handoff);
+                var heldAllowed = continuing is null ? null : wait?.Allowed;
                 continuing = null;
                 if (step.Agentic) job.Attempt = jobAttempt;
                 job.Status = "running"; job.Ended = null;
@@ -283,7 +289,8 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 var allowed = new List<string>();
                 var beforeDir = Path.Combine(jobDir, "before");
                 if (step.ReadOnly || step.ConfineTo != null) before = snapshot.Hashes();
-                if (step.ConfineTo is { } prefix)
+                if (heldAllowed != null) allowed = heldAllowed; // the repair as a whole: same files, same originals
+                else if (step.ConfineTo is { } prefix)
                 {
                     var c0 = snapshot.ChangesNow();
                     allowed = c0.Added.Concat(c0.Modified).Where(f => f.StartsWith(prefix)).ToList();
@@ -302,20 +309,17 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                 // Ctrl+C hits the whole process group, so a child can die before Proc sees the token: cancelled means interrupted.
                 if (ct.IsCancellationRequested && !result.IsT0) result = new Interrupted();
 
-                // ponytail: recovery state (attempt counts, trigger evidence) is not persisted, so a recovery Job cannot wait yet.
-                if (result.IsT3 && path != null) result = new Failed($"{step.Action} asked for answers inside recovery path '{path}', which cannot wait yet");
-
                 if (!result.IsT2 && (Hash(intentPath) != intentHash || Hash(copy) != intentHash))
                     result = new Failed("Intent modified during Run");
 
-                if (result.IsT0 && before != null)
+                if ((result.IsT0 || result.IsT3) && before != null)
                 {
                     var after = snapshot.Hashes();
                     var touched = after.Keys.Union(before.Keys).Where(k => after.GetValueOrDefault(k) != before.GetValueOrDefault(k)).Order().ToList();
                     var outside = step.ReadOnly ? touched : touched.Where(f => !allowed.Contains(f)).ToList();
                     if (outside.Count > 0)
                         result = new Failed($"{step.Action} {(step.ReadOnly ? "is read-only but changed" : "changed files outside its scope:")} {string.Join(", ", outside)}");
-                    else if (step.ConfineTo != null)
+                    else if (step.ConfineTo != null && result.IsT0)
                     {
                         var afterDir = Path.Combine(jobDir, "after");
                         CopyFiles(current, allowed, afterDir);
@@ -323,7 +327,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                         Directory.Delete(afterDir, true);
                     }
                 }
-                if (Directory.Exists(beforeDir)) Directory.Delete(beforeDir, true);
+                if (!result.IsT3 && Directory.Exists(beforeDir)) Directory.Delete(beforeDir, true); // a waiting repair keeps its originals
 
                 var changes = snapshot.ChangesNow();
                 File.WriteAllText(changesPath, changes.ToMarkdown());
@@ -339,7 +343,7 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                     _ => (ExecStatus.Interrupted, null, null, null),
                     _ => (ExecStatus.AwaitingAnswers, null, null, null));
                 last = job;
-                if (path != null) recoveryJobs.Add(job);
+                if (path != null && !recoveryJobs.Contains(job)) recoveryJobs.Add(job);
                 job.Status = status == ExecStatus.AwaitingAnswers ? "awaiting_answers" : Lower(status);
                 job.Outcome = outcome is { } oc ? Lower(oc) : null;
                 if (status == ExecStatus.Completed) { job.Summary = text; job.Reason = why; } else if (status != ExecStatus.AwaitingAnswers) job.Reason = text;
@@ -380,7 +384,13 @@ public sealed class FlowEngine(IRunner agentic, IRunner deterministic, TextWrite
                     {
                         var w = result.AsT3;
                         job.Questions = w.Questions; job.Handoff = w.Handoff;
-                        run.Awaiting = new AwaitingRecord { StepIndex = i, Current = current, Digest = Digest(snapshot.Hashes()) };
+                        run.Awaiting = new AwaitingRecord
+                        {
+                            StepIndex = i, Current = current, Digest = Digest(snapshot.Hashes()), Baseline = snapshot.Baseline,
+                            Allowed = step.ConfineTo is null ? null : allowed, Path = path, Attempts = attempts,
+                            TriggerJobs = triggers.Select(j => j.Id).ToList(), RecoveryJobs = recoveryJobs.Select(j => j.Id).ToList(),
+                            TriggerEvidence = triggerEvidence, RedTestName = redCheck?.TestName, RedExpectedFailure = redCheck?.ExpectedFailure,
+                        };
                         run.Status = "awaiting_answers";
                         run.Save(yamlPath);
                         journal.Write("job.awaiting_answers", ("job", jobId), ("attempt", jobAttempt), ("questions", w.Questions), ("handoff", w.Handoff));

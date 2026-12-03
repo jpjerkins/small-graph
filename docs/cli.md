@@ -46,6 +46,14 @@ small-graph resume <run-id> [--runs-dir <dir>] [--harness <path>]
 
 Continues a Run whose status is `awaiting_answers`: a Job returned `needs_answers` and wrote a questions YAML and a handoff (see the `ask-questions` skill). `resume` starts a fresh invocation of the same Job, with the same Job id and the next `attempt-<n>` directory, in the preserved workspace. The invocation reads the handoff first, the answered YAML second, then continues.
 
+A Job inside a recovery path can wait too. The pause creates no Open Loop, starts no further Job and spends no recovery attempt; `resume` re-enters the same Step of the same path with the original triggering evidence. `run.yaml` (`awaiting:`) carries what the Run needs to continue, both there and for a later main-sequence wait:
+
+- the entry count of each recovery path, so `max_attempts` applies to the Run as a whole, and any pending `CheckRed` expectation;
+- the Jobs behind the recovery report, so `AwaitApproval` with `only_after_recovery: true` still stops the Run and shows the original finding;
+- the change-tracking baseline and a confined Job's allowed files. Their originals stay in `jobs/<job-id>/before/` while it waits, so `repair.diff` covers every attempt.
+
+`read_only` and `confine_to` are checked after every attempt, including one that asks for answers; a violation is a Runner failure.
+
 It refuses, exit 1, with one stderr line, when:
 
 - `error: cannot resume <run-id>: blocking question <qid> has no complete answer`
