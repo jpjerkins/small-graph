@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="SmallFactory.Domain" />
     <ProjectReference Include="..\..\src\SmallFactory\SmallFactory.csproj" />
   </ItemGroup>
 

@@ -2,8 +2,6 @@ using System.Security.Cryptography;
 
 namespace SmallFactory;
 
-public enum ExecStatus { Running, Completed, Failed, Interrupted, AwaitingApproval, AwaitingAnswers }
-
 public sealed class ApprovalRefusedException(string message, int code) : Exception(message) { public int Code { get; } = code; }
 
 public sealed record RunResult(string RunId, ExecStatus Status, Outcome? Outcome, string? FailedAt, string? Reason);
