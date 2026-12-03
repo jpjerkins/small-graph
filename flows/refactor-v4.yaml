@@ -1,0 +1,29 @@
+name: refactor-v4
+policy: refactor-v4.policy.json
+# Behaviour-preserving change: no test-writing Job. The existing suite is the guard;
+# /refactor proves the Intent's structural requirements by measurement.
+steps:
+  - action: MoveToWorktree
+  - action: /refactor
+    id: refactor
+  - action: CheckTests
+    id: check-tests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
+    min_line_rate: 0.80
+    route_on: [fail]
+  - action: /verify-v2
+    id: verify
+    route_on: [fail]
+  - action: Commit
+  - action: AwaitApproval
+    only_after_recovery: true
+  - action: MergeToMain
+  - action: Push
+  - action: CleanUpWorktree
+recovery:
+  retry-refactor:
+    max_attempts: 1
+    steps:
+      - action: /refactor
+    return_to: check-tests
