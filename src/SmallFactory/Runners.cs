@@ -172,6 +172,7 @@ public sealed class DeterministicRunner : IRunner
             case FlowLoader.MergeToMain: return await WorktreeActions.MergeAsync(c, ct);
             case FlowLoader.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
             case FlowLoader.CheckRed: return await RedCheck.RunAsync(c, ct);
+            case FlowLoader.CheckTestInventory: return await TestInventory.RunAsync(c, ct);
         }
         var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
         if (Directory.Exists(covDir)) Directory.Delete(covDir, true);

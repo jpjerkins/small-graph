@@ -36,6 +36,7 @@ public sealed class StepDoc
     public string? TestName { get; set; }
     public string? ExpectedFailure { get; set; }
     public string? BaseCommit { get; set; }
+    public bool? Frozen { get; set; }
 }
 
 public static partial class FlowLoader
@@ -48,6 +49,7 @@ public static partial class FlowLoader
     public const string CleanUpWorktree = "CleanUpWorktree";
     public const string AwaitApproval = "AwaitApproval";
     public const string CheckRed = "CheckRed";
+    public const string CheckTestInventory = "CheckTestInventory";
 
     public static Flow Load(string path)
     {

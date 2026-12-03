@@ -70,12 +70,7 @@ internal static class RedCheck
         }
         finally
         {
-            var cleanup = new GitSession(c, CancellationToken.None);
-            if (await cleanup.Git("worktree", "remove", "--force", tmp) is not { ExitCode: 0 } && Directory.Exists(tmp))
-            {
-                Directory.Delete(tmp, true);
-                await cleanup.Git("worktree", "prune");
-            }
+            await GitSession.RemoveWorktree(c, tmp);
         }
     }
 
