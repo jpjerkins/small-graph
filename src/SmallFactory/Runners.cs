@@ -158,7 +158,7 @@ public sealed class AgenticRunner(string harness) : IRunner
         """;
 }
 
-/// <summary>Runs deterministic Actions. CheckTests: the shell command, then a line-coverage threshold on the cobertura reports (several are merged by line).</summary>
+/// <summary>Runs deterministic Actions. CheckCommand: the shell command's exit code. CheckTests: the shell command, then a line-coverage threshold on the cobertura reports (several are merged by line).</summary>
 public sealed class DeterministicRunner : IRunner
 {
     public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
@@ -173,22 +173,13 @@ public sealed class DeterministicRunner : IRunner
             case FlowLoader.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
             case FlowLoader.CheckRed: return await RedCheck.RunAsync(c, ct);
             case FlowLoader.CheckTestInventory: return await TestInventory.RunAsync(c, ct);
+            case FlowLoader.CheckCommand: return await CheckCommandAsync(c, ct);
         }
         var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
         if (Directory.Exists(covDir)) Directory.Delete(covDir, true);
 
-        var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = c.Workspace };
-        psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add(step.Command ?? "");
-        var r = await Proc.RunAsync(psi, step.Timeout, ct);
-        File.WriteAllText(Path.Combine(c.JobDir, "command-output.txt"), r.Combined);
-
-        switch (r.Status)
-        {
-            case ProcStatus.NotStarted: return Evidence.Record(c, new Failed($"could not start /bin/sh: {r.Error}"));
-            case ProcStatus.Cancelled: return Evidence.Record(c, new Interrupted());
-            case ProcStatus.TimedOut: return Evidence.Record(c, new Failed($"timed out after {step.Timeout.TotalMinutes:0.##} min"));
-        }
+        var (r, stopped) = await ShellAsync(c, ct);
+        if (stopped is not null) return Evidence.Record(c, stopped);
 
         var details = $"- Command: `{step.Command}`\n- Exit code: {r.ExitCode}\n- Threshold: {step.MinLineRate.ToString("0.00", CultureInfo.InvariantCulture)}\n";
         if (r.ExitCode != 0) return Evidence.Record(c, new Completed(Outcome.Fail, $"tests failed (exit {r.ExitCode})", "test_command_failed"), details);
@@ -242,5 +233,32 @@ public sealed class DeterministicRunner : IRunner
             ? new Completed(Outcome.Fail, $"line coverage {line} < {min}")
             : new Completed(Outcome.Pass, $"tests passed; line coverage {line} ≥ {min}");
         return Evidence.Record(c, done, details + $"- Line rate: {line}\n");
+    }
+
+    private static async Task<JobResult> CheckCommandAsync(JobContext c, CancellationToken ct)
+    {
+        var (r, stopped) = await ShellAsync(c, ct);
+        if (stopped is not null) return Evidence.Record(c, stopped);
+        var done = r.ExitCode == 0
+            ? new Completed(Outcome.Pass, "command succeeded")
+            : new Completed(Outcome.Fail, $"command failed (exit {r.ExitCode}): {Evidence.Tail(r.Combined)}", "command_failed");
+        return Evidence.Record(c, done, $"- Command: `{c.Step.Command}`\n- Exit code: {r.ExitCode}\n");
+    }
+
+    /// <summary>Runs the Step's command in the workspace and saves its output. <c>Stopped</c> is the Job result when the command did not exit.</summary>
+    private static async Task<(ProcResult Proc, JobResult? Stopped)> ShellAsync(JobContext c, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = c.Workspace };
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add(c.Step.Command ?? "");
+        var r = await Proc.RunAsync(psi, c.Step.Timeout, ct);
+        File.WriteAllText(Path.Combine(c.JobDir, "command-output.txt"), r.Combined);
+        return (r, r.Status switch
+        {
+            ProcStatus.NotStarted => new Failed($"could not start /bin/sh: {r.Error}"),
+            ProcStatus.Cancelled => new Interrupted(),
+            ProcStatus.TimedOut => new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"),
+            _ => (JobResult?)null,
+        });
     }
 }

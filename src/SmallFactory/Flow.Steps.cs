@@ -61,10 +61,11 @@ public static partial class FlowLoader
         else if (action == CheckTests) return ParseCheckTests(s, action, at);
         else if (action == CheckRed) return ParseCheckRed(s, action, at);
         else if (action == CheckTestInventory) return ParseCheckTestInventory(s, action, at);
+        else if (action == CheckCommand) return ParseCheckCommand(s, action, at);
         else if (action is Commit or Push or MoveToWorktree or MergeToMain or CleanUpWorktree or AwaitApproval)
             return ParseDeterministic(s, action, at, earlier);
         else throw new InvalidFlowException($"{at}: unknown action '{action}' (agentic Actions start with '/'; the deterministic Actions are " +
-            $"{CheckTests}, {CheckRed}, {CheckTestInventory}, {Commit}, {Push}, {MoveToWorktree}, {MergeToMain}, {CleanUpWorktree} and {AwaitApproval})");
+            $"{CheckTests}, {CheckRed}, {CheckTestInventory}, {CheckCommand}, {Commit}, {Push}, {MoveToWorktree}, {MergeToMain}, {CleanUpWorktree} and {AwaitApproval})");
     }
 
     private static Step ParseAgentic(StepDoc s, string action, string at, string dir)
@@ -109,6 +110,14 @@ public static partial class FlowLoader
         if (string.IsNullOrWhiteSpace(s.Command)) throw new InvalidFlowException($"{at} ({action}): 'command' is required");
         if (s.CoverageDir != null || s.MinLineRate != null)
             throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckTestInventory}");
+        return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0);
+    }
+
+    private static Step ParseCheckCommand(StepDoc s, string action, string at)
+    {
+        if (string.IsNullOrWhiteSpace(s.Command)) throw new InvalidFlowException($"{at} ({action}): 'command' is required");
+        if (s.CoverageDir != null || s.MinLineRate != null)
+            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckCommand}");
         return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0);
     }
 

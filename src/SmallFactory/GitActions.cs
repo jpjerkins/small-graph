@@ -5,7 +5,7 @@ internal static class GitActions
 {
     private const string TitlePrefix = "# Intent: ";
 
-    /// <summary>Stages the workspace's changes and commits with a message built from the Intent.</summary>
+    /// <summary>Stages the workspace's changes and commits with a message built from the Intent and the Step id.</summary>
     public static Task<JobResult> CommitAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, async g =>
     {
         if (!await g.Commands.IsWorkTreeAsync(c.Workspace)) return g.Fail("not a git repository");
@@ -34,9 +34,8 @@ internal static class GitActions
         var t = Array.FindIndex(lines, l => l.StartsWith(TitlePrefix));
         if (t < 0) return null;
         var body = lines.Skip(t + 1).TakeWhile(l => !l.StartsWith("## ")).Aggregate("", (a, l) => a + l + "\n").Trim();
+        var title = lines[t][TitlePrefix.Length..] + (c.Step.Id is { } id ? $" ({id})" : "");
         var runId = $"Run: {Path.GetFileName(c.RunDir)}";
-        return body.Length == 0
-            ? [lines[t][TitlePrefix.Length..], runId]
-            : [lines[t][TitlePrefix.Length..], body, runId];
+        return body.Length == 0 ? [title, runId] : [title, body, runId];
     }
 }

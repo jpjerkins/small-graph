@@ -116,12 +116,12 @@ steps:
 | Step field | Applies to | Meaning |
 | --- | --- | --- |
 | `action` | all, required | Action name. May be used by more than one Step, except as noted below. |
-| `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`), 5 (`Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree`). |
-| `command` | `CheckTests`, required | Shell command run with `/bin/sh -c` in the workspace. |
+| `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`, `CheckCommand`), 5 (`Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree`). |
+| `command` | `CheckTests`, `CheckCommand`, `CheckRed`, `CheckTestInventory`, required | Shell command run with `/bin/sh -c` in the workspace. |
 | `coverage_dir` | `CheckTests`, required | Workspace-relative directory searched (recursively) for `*.cobertura.xml`. Deleted before the command runs, so a stale report can never pass. |
 | `min_line_rate` | `CheckTests`, required | 0 to 1. |
 
-Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` may appear only once in the main steps. Step `id`s are unique across the main steps and recovery paths. When an Action is routed by more than one step (steps with `route_on`, main and recovery counted together), each of those steps needs an `id`. The `policy` file must parse as a RulesEngine workflow array, and a rule that names such an Action (`action == "X"` in its `Expression`) must also match on id (`id ==`). Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
+Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `CheckRed`, `CheckTestInventory`, `CheckCommand`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree` and `AwaitApproval` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` may appear only once in the main steps. Step `id`s are unique across the main steps and recovery paths. When an Action is routed by more than one step (steps with `route_on`, main and recovery counted together), each of those steps needs an `id`. The `policy` file must parse as a RulesEngine workflow array, and a rule that names such an Action (`action == "X"` in its `Expression`) must also match on id (`id ==`). Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
 
 ## Run directory
 
@@ -135,6 +135,7 @@ Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/acti
     result.md                   Outcome/summary or failure reason (+ details)
     # agentic:       prompt.md, harness-output.json, stderr.txt
     # CheckTests:    command-output.txt, coverage.cobertura.xml (several reports: coverage/<path>)
+    # CheckCommand:  command-output.txt
     # Commit, Push, MoveToWorktree, MergeToMain, CleanUpWorktree: command-output.txt
 ```
 
@@ -206,17 +207,28 @@ At Run start the workspace is snapshotted (relative path to sha256). Before each
 
 The shipped Flow uses **0.80 line rate**: the common "good enough" bar, high enough that a test suite which skips whole behaviors is caught, and low enough not to push the agent toward coverage-padding tests. Cobertura is what `coverlet.collector` emits, so no extra tooling is needed. Line rate rather than branch rate because it is the simpler, more stable measure. This is a first value, to be revisited from Run evidence.
 
+## CheckCommand
+
+`CheckCommand` gates a Flow on a shell command, such as "it builds". It takes `command` (required, run with `/bin/sh -c` in the current workspace), and optional `timeout_minutes` (default 15), `id` and `route_on`. The combined output goes to `command-output.txt`.
+
+| Situation | Result |
+| --- | --- |
+| exit 0 | Completed, Outcome `pass`: `command succeeded` |
+| command exits non-zero | Completed, `fail` with reason `command_failed`: `command failed (exit N): <last 500 characters of output>` |
+| cannot start, or timeout | Failed (Runner failure) |
+| cancelled | Interrupted |
+
 ## CheckRed in v4 recovery
 
 After a test repair, `CheckRed` runs its command in a disposable worktree at the base commit with the changed tests overlaid. The v4 diagnosis supplies the exact TRX `testName` and an expected substring of that test's assertion error. A custom Flow can supply the pair as `test_name` and `expected_failure` on the `CheckRed` Step.
 
-The default base is the current workspace's `HEAD`. A custom finish Flow can set `base_commit` to the full ID of a local commit that reproduces a specific defect. For example, a test of a new command's restrictions needs a baseline where the command exists but the restriction is absent. The selected commit is recorded in the Job evidence, and the same test and error-message checks apply.
+The overlay is every file under `tests/` that differs from the base commit, plus every uncommitted file there; a listed file that no longer exists in the workspace is deleted from the disposable worktree. The default base is the current workspace's `HEAD`. A custom finish Flow can set `base_commit` to the full ID of a local commit that reproduces a specific defect. For example, a test of a new command's restrictions needs a baseline where the command exists but the restriction is absent. The selected commit is recorded in the Job evidence, and the same test and error-message checks apply.
 
-Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4 uses `dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"`. The command must exit nonzero and the TRX must record the named test as failed with the expected text in its error message. A missing result, a different test's failure, or a suite summary alone fails the check. The reports remain with the Job evidence.
+Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4 uses `dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"`. The command must exit nonzero and the TRX must record the named test as failed with the expected text in its error message. A missing result, a different test's failure, or a suite summary alone fails the check. A command that finishes without producing any TRX file is not a verdict: the Job is Failed (Runner failure) with `CheckRed produced no TRX test results (exit N): <last 500 characters of output>`. The reports remain with the Job evidence.
 
 ## Git Actions
 
-Deterministic Actions with no agent. They take only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are only valid for `CheckTests`. Each runs in the **current workspace** and writes `command-output.txt` (every git command and its output) and `result.md`. Timeout or cancellation is reported as for `CheckTests`.
+Deterministic Actions with no agent. They take only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are not valid for them. Each runs in the **current workspace** and writes `command-output.txt` (every git command and its output) and `result.md`. Timeout or cancellation is reported as for `CheckTests`.
 
 ### Current workspace
 
@@ -227,7 +239,7 @@ A Run starts in `--workspace`. After `MoveToWorktree` passes, every later Job (a
 Start from a **clean** tree, because everything changed in the workspace is committed, including changes that existed before the Run.
 
 - **Stages** every added, modified and deleted file git does not ignore, then makes one commit. Anything under `.small-graph/` or `.small-graph-coverage/` is never committed, even when `.gitignore` omits them.
-- **Message:** line 1 is the text after `# Intent: ` on the Intent's title line; then a blank line; the Intent text up to its first `## ` heading, trimmed; a blank line; `Run: <run id>`.
+- **Message:** line 1 is the text after `# Intent: ` on the Intent's title line, followed by ` (<id>)` when the Step has an `id`; then a blank line; the Intent text up to its first `## ` heading, trimmed; a blank line; `Run: <run id>`.
 - **Outcomes:** `pass` with the short hash, or `nothing to commit`. `fail` when the workspace is not a git repository, the Intent has no title line, or add or commit fails.
 
 ### `Push`

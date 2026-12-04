@@ -73,6 +73,10 @@ public sealed class GitCommands(IGit git, TimeSpan timeout, CancellationToken ct
         (await Zero(dir, "diff", "--name-only", "--no-renames", "--diff-filter=a", "--relative", "-z", commit, "--", pathspec))
             .Stdout.Split('\0', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
+    public async Task<IReadOnlyList<string>> DiffNamesAsync(string dir, string commit, string pathspec) =>
+        (await Zero(dir, "diff", "--name-only", "--no-renames", "--relative", "-z", commit, "--", pathspec))
+            .Stdout.Split('\0', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
     /// <summary>Unified diff of two paths (git diff --no-index exits 1 when they differ).</summary>
     public async Task<string> DiffNoIndexAsync(string dir, string a, string b) =>
         (await ZeroOrOne(dir, "diff", "--no-index", "--no-color", "--", a, b)).Stdout;
