@@ -265,7 +265,7 @@ public partial class CodeChangeV4Tests
         Assert.Contains("recovery path 'retry-implementation' exhausted its limit of 1", s.Text);
         Assert.Equal(2, s.Count("/pass-tests-v2"));
         Assert.Equal(1, s.Loops());
-        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Count("Commit"));   // only the red-tests commit; no final Commit
     }
 
     private static readonly string VerifierDefect = Emit("fail", "VERIFIER-FINDING-MARKER", "implementation_defect");
@@ -291,7 +291,7 @@ public partial class CodeChangeV4Tests
         Assert.Contains("recovery path 'retry-implementation' exhausted its limit of 1", s.Text);
         Assert.Equal(2, s.Count("/pass-tests-v2"));
         Assert.Equal(1, s.Loops());
-        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Count("Commit"));   // only the red-tests commit; no final Commit
         Assert.Equal(["retry-implementation#1"], Routes(s));
         Assert.True(Directory.Exists(s.G.Worktree));
         Assert.Equal(s.Before, s.RemoteMain);
@@ -350,7 +350,7 @@ public partial class CodeChangeV4Tests
         Assert.Equal(["diagnose#1", "repair-tests#1", "diagnose#2"], Routes(s));
         Assert.Equal(1, s.Count("/repair-tests"));
         Assert.Equal(1, s.Loops());
-        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Count("Commit"));   // only the red-tests commit; no final Commit
     }
 
     // 5. operator procedure

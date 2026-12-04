@@ -3,6 +3,11 @@ policy: code-change-v4.policy.json
 steps:
   - action: MoveToWorktree
   - action: /write-tests-v2
+  - action: CheckCommand
+    id: tests-compile
+    command: dotnet build
+  - action: Commit
+    id: red-tests
   - action: /pass-tests-v2
     id: implement
     route_on: [fail]

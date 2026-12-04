@@ -33,11 +33,11 @@ public partial class CodeChangeV4Tests
     {
         var flow = FlowLoader.Load(Path.Combine(Shipped, "code-change-v4.yaml"));
         Assert.Equal("code-change-v4", flow.Name);
-        Assert.Equal(["MoveToWorktree", "/write-tests-v2", "/pass-tests-v2", "CheckTests", "/verify-v2", "Commit", "MergeToMain", "Push", "CleanUpWorktree"],
+        Assert.Equal(["MoveToWorktree", "/write-tests-v2", "CheckCommand", "Commit", "/pass-tests-v2", "CheckTests", "/verify-v2", "Commit", "MergeToMain", "Push", "CleanUpWorktree"],
             flow.Steps.Select(s => s.Action).Where(a => a != "AwaitApproval"));
         var names = flow.Steps.Select(s => s.Action).ToList();
         if (names.Contains("AwaitApproval"))
-            Assert.Equal(names.IndexOf("Commit") + 1, names.IndexOf("AwaitApproval"));
+            Assert.Equal(names.LastIndexOf("Commit") + 1, names.IndexOf("AwaitApproval"));
         Assert.NotNull(flow.Policy);
         Assert.True(File.Exists(flow.Policy));
         Assert.NotEmpty(flow.Recovery!);
@@ -209,7 +209,9 @@ public partial class CodeChangeV4Tests
                 mkdir -p cov/a && printf '<coverage line-rate="0.95" />' > cov/a/coverage.cobertura.xml
                 """);
             var yaml = File.ReadAllText(Path.Combine(Shipped, "code-change-v4.yaml"));
-            yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)command:.*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", System.Text.RegularExpressions.RegexOptions.Multiline);
+            // the tests-compile gate (`dotnet build`) must pass; every other command (CheckTests, CheckRed) runs the scripted check
+            yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)command:\s*dotnet build\s*$", "$1command: true", System.Text.RegularExpressions.RegexOptions.Multiline);
+            yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)command:(?!\s*true\s*$).*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", System.Text.RegularExpressions.RegexOptions.Multiline);
             yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)coverage_dir:.*$", "$1coverage_dir: cov", System.Text.RegularExpressions.RegexOptions.Multiline);
             env.WriteFlow(yaml);
 
@@ -259,7 +261,7 @@ public partial class CodeChangeV4Tests
         ["repair-tests"] = repair ?? [Repair()],
     };
 
-    private static readonly string[] Start = ["MoveToWorktree", "/write-tests-v2", "/pass-tests-v2"];
+    private static readonly string[] Start = ["MoveToWorktree", "/write-tests-v2", "CheckCommand", "Commit", "/pass-tests-v2"];
     private static readonly string[] Recover = ["/diagnose-test-failure", "/repair-tests", "CheckRed", "/pass-tests-v2", "CheckTests", "/verify-v2", "Commit"];
 
     // 1. normal pass publishes automatically
@@ -277,6 +279,8 @@ public partial class CodeChangeV4Tests
         Assert.Equal(s.G.Head(), s.RemoteMain);
         Assert.NotEqual(s.Before, s.RemoteMain);
         Assert.False(Directory.Exists(s.G.Worktree));
+        var titles = GitEnv.Git(s.G.Ws, "log", "--format=%s", $"{s.Before}..main").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains(titles, t => t.EndsWith(" (red-tests)"));   // the red commit came in with the run branch (now merged to main)
     }
 
     // 2/3/4. a defective test or fixture is diagnosed, repaired, re-verified, and waits for approval
@@ -478,7 +482,7 @@ public partial class CodeChangeV4Tests
         Assert.Equal(1, s.Code);
         Assert.Equal([.. Start, "CheckTests", "/verify-v2", "/pass-tests-v2", "CheckTests", "/verify-v2"], s.Actions);
         Assert.Equal(2, s.Count("/pass-tests-v2"));
-        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Count("Commit"));   // only the red-tests commit; no final Commit
         Assert.Equal(1, s.Loops());
         Assert.True(Directory.Exists(s.G.Worktree));
         Assert.True(s.G.BranchExists(s.G.RunId));
@@ -498,7 +502,7 @@ public partial class CodeChangeV4Tests
         Assert.Equal(1, s.Code);
         Assert.Equal(2, s.Count("/pass-tests-v2"));   // the one retry was spent by diagnosis
         Assert.Equal(1, s.Loops());
-        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Count("Commit"));   // only the red-tests commit; no final Commit
     }
 
     [Theory]
@@ -585,6 +589,6 @@ public partial class CodeChangeV4Tests
         Assert.Equal(1, s.Count("/repair-tests"));
         Assert.Equal(1, s.Loops());
         Assert.True(Directory.Exists(s.G.Worktree));
-        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Count("Commit"));   // only the red-tests commit; no final Commit
     }
 }
