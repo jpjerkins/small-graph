@@ -17,18 +17,22 @@ internal static class RedCheck
         var commit = await g.Commands.ResolveCommitAsync(c.Workspace, baseline);
         if (c.Step.RedBaseCommit != null && !string.Equals(commit, baseline, StringComparison.OrdinalIgnoreCase))
             return g.Fail($"CheckRed base_commit '{baseline}' must identify a commit directly");
-        var changed = await g.Commands.UncommittedFilesAsync(c.Workspace, "tests");
+        var changed = (await g.Commands.DiffNamesAsync(c.Workspace, commit, "tests"))
+            .Union(await g.Commands.UncommittedFilesAsync(c.Workspace, "tests"))
+            .ToLookup(f => File.Exists(Path.Combine(c.Workspace, f)));
 
         var tmp = Path.Combine(Path.GetTempPath(), "sg-red-" + Guid.NewGuid().ToString("N"));
         await g.Commands.AddDetachedWorktreeAsync(c.Workspace, tmp, commit);
         try
         {
-            foreach (var f in changed.Distinct())
+            // Deletions go first, so that a file which became a directory can be copied into.
+            foreach (var gone in changed[false].Select(f => Path.Combine(tmp, f)).Where(File.Exists)) File.Delete(gone);
+            foreach (var f in changed[true])
             {
-                var src = Path.Combine(c.Workspace, f);
-                if (!File.Exists(src)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(tmp, f))!);
-                File.Copy(src, Path.Combine(tmp, f), overwrite: true);
+                var dst = Path.Combine(tmp, f);
+                if (Directory.Exists(dst)) Directory.Delete(dst, true); // a directory which became a file
+                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                File.Copy(Path.Combine(c.Workspace, f), dst, overwrite: true);
             }
             var resultsDir = Path.GetFullPath(Path.Combine(c.JobDir, "test-results"));
             Directory.CreateDirectory(resultsDir);
@@ -45,7 +49,7 @@ internal static class RedCheck
                 case ProcStatus.TimedOut: return g.Finish(new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"));
             }
             var reports = Directory.GetFiles(resultsDir, "*.trx", SearchOption.AllDirectories);
-            if (reports.Length == 0) return g.Fail("CheckRed found no TRX test results");
+            if (reports.Length == 0) return g.Finish(new Failed($"CheckRed produced no TRX test results (exit {r.ExitCode}): {Evidence.Tail(r.Combined)}"));
 
             var matches = new List<XElement>();
             foreach (var report in reports)

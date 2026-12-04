@@ -27,6 +27,7 @@ public class GitCommandsTests
         ["Status"] = (g => g.StatusAsync("d"), ["status", "--porcelain"]),
         ["UncommittedFiles"] = (g => g.UncommittedFilesAsync("d", "tests"), ["ls-files", "-m", "-o", "--exclude-standard", "--", "tests"]),
         ["ChangedFiles"] = (g => g.ChangedFilesAsync("d", "c1", "tests"), ["diff", "--name-only", "--no-renames", "--diff-filter=a", "--relative", "-z", "c1", "--", "tests"]),
+        ["DiffNames"] = (g => g.DiffNamesAsync("d", "c1", "tests"), ["diff", "--name-only", "--no-renames", "--relative", "-z", "c1", "--", "tests"]),
         ["DiffNoIndex"] = (g => g.DiffNoIndexAsync("d", "a", "b"), ["diff", "--no-index", "--no-color", "--", "a", "b"]),
         ["AddWorktree"] = (g => g.AddWorktreeAsync("d", "p", "nb", "sp"), ["worktree", "add", "-b", "nb", "p", "sp"]),
         ["AddDetachedWorktree"] = (g => g.AddDetachedWorktreeAsync("d", "p", "c1"), ["worktree", "add", "--detach", "p", "c1"]),

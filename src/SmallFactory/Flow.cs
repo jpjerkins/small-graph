@@ -52,6 +52,7 @@ public static partial class FlowLoader
     public const string AwaitApproval = "AwaitApproval";
     public const string CheckRed = "CheckRed";
     public const string CheckTestInventory = "CheckTestInventory";
+    public const string CheckCommand = "CheckCommand";
 
     public static Flow Load(string path)
     {
