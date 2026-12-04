@@ -2,6 +2,7 @@ name: refactor-v4
 policy: refactor-v4.policy.json
 # Behaviour-preserving change: no test-writing Job. The existing suite is the guard;
 # /refactor proves the Intent's structural requirements by measurement.
+# CheckTestInventory (frozen) enforces it: no existing test file may change.
 steps:
   - action: MoveToWorktree
   - action: /refactor
@@ -11,6 +12,11 @@ steps:
     command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
     coverage_dir: .small-graph-coverage
     min_line_rate: 0.80
+    route_on: [fail]
+  - action: CheckTestInventory
+    id: check-inventory
+    command: dotnet test --list-tests
+    frozen: true
     route_on: [fail]
   - action: /verify-v2
     id: verify

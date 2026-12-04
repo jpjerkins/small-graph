@@ -1,0 +1,15 @@
+[
+  {
+    "WorkflowName": "recovery",
+    "Rules": [
+      { "RuleName": "tests-failed", "SuccessEvent": "retry-reorganize",
+        "Expression": "action == \"CheckTests\" && outcome == \"fail\" && reason == \"test_command_failed\"" },
+      { "RuleName": "inventory-shrank", "SuccessEvent": "retry-reorganize",
+        "Expression": "action == \"CheckTestInventory\" && outcome == \"fail\" && reason == \"test_inventory_shrank\"" },
+      { "RuleName": "asserts-decreased", "SuccessEvent": "retry-reorganize",
+        "Expression": "action == \"CheckTestInventory\" && outcome == \"fail\" && reason == \"asserts_decreased\"" },
+      { "RuleName": "verify-found-implementation-defect", "SuccessEvent": "retry-reorganize",
+        "Expression": "action == \"/verify-v2\" && outcome == \"fail\" && reason == \"implementation_defect\"" }
+    ]
+  }
+]
