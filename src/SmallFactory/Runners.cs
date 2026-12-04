@@ -32,8 +32,8 @@ internal static class Evidence
     public static string Tail(string s, int max = 500) { s = s.Trim(); return s.Length <= max ? s : "…" + s[^max..]; }
 }
 
-/// <summary>Runs an agentic Action through Claude Code (`claude -p`). All harness-specific details live here.</summary>
-public sealed class AgenticRunner(string harness) : IRunner
+/// <summary>Runs an agentic Action by asking an <see cref="IAgent"/>.</summary>
+public sealed class AgenticRunner(IAgent agent) : IRunner
 {
     private const string Schema = """{"type":"object","properties":{"outcome":{"type":"string","enum":["pass","fail","needs_answers"]},"questions":{"type":"string"},"handoff":{"type":"string"},"summary":{"type":"string"},"reason":{"type":"string"},"red_check":{"type":"object","properties":{"test_name":{"type":"string"},"expected_failure":{"type":"string"}},"required":["test_name","expected_failure"],"additionalProperties":false}},"required":["outcome","summary"],"additionalProperties":false}""";
 
@@ -50,43 +50,26 @@ public sealed class AgenticRunner(string harness) : IRunner
         Save("prompt.md", prompt);
         var started = DateTime.UtcNow;
 
-        var psi = new ProcessStartInfo(harness) { WorkingDirectory = c.Workspace };
-        foreach (var a in new[] { "-p", prompt, "--output-format", "json", "--json-schema", Schema,
-                     "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "Read", "Edit", "Write", "Glob", "Grep" })
-            psi.ArgumentList.Add(a);
+        var reply = await agent.AskAsync(new AgentRequest(prompt, Schema, new EditWorkspace(c.Workspace), c.Step.Timeout), ct);
+        Save("harness-output.json", reply.Stdout);
+        Save("stderr.txt", reply.Stderr);
+        if (reply.Metadata.Count > 0) c.Journal.Write("harness.result", [("job", c.JobId), .. reply.Metadata.Select(m => (m.Key, (object?)m.Value))]);
 
-        var r = await Proc.RunAsync(psi, c.Step.Timeout, ct);
-        Save("harness-output.json", r.Stdout);
-        Save("stderr.txt", r.Stderr);
-
-        JobResult result = r.Status switch
-        {
-            ProcStatus.NotStarted => new Failed($"harness not found or not executable: {harness} ({r.Error})"),
-            ProcStatus.Cancelled => new Interrupted(),
-            ProcStatus.TimedOut => new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"),
-            _ => Interpret(r, c, started),
-        };
+        var result = reply.Result.Match<JobResult>(
+            answered => Interpret(answered.Output, reply.Stdout, c, started),
+            notStarted => new Failed($"harness not found or not executable: {notStarted.Executable} ({notStarted.Error})"),
+            _ => new Interrupted(),
+            _ => new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"),
+            exited => new Failed($"harness exited with exit code {exited.ExitCode}: {Evidence.Tail(reply.Stderr)}"),
+            invalid => new Failed($"harness output is invalid JSON: {invalid.Message}"),
+            error => new Failed($"harness reported an error (subtype {error.Subtype}): {Evidence.Tail(error.Result)}"),
+            none => InvalidOutput(none.Subtype));
         return Evidence.Record(c, result);
     }
 
-    private static JobResult Interpret(ProcResult r, JobContext c, DateTime started)
+    private static JobResult Interpret(JsonElement so, string stdout, JobContext c, DateTime started)
     {
-        if (r.ExitCode != 0) return new Failed($"harness exited with exit code {r.ExitCode}: {Evidence.Tail(r.Stderr)}");
-        JsonElement root;
-        try { root = JsonDocument.Parse(r.Stdout).RootElement; }
-        catch (JsonException e) { return new Failed($"harness output is invalid JSON: {e.Message}"); }
-        if (root.ValueKind != JsonValueKind.Object) return new Failed("harness output is invalid JSON: not an object");
-
-        var extra = new List<(string, object?)>();
-        foreach (var k in new[] { "session_id", "num_turns", "total_cost_usd" })
-            if (root.TryGetProperty(k, out var v)) extra.Add((k, v.Clone()));
-        if (extra.Count > 0) c.Journal.Write("harness.result", [("job", c.JobId), .. extra]);
-
-        var subtype = root.TryGetProperty("subtype", out var st) ? st.ToString() : "unknown";
-        if (root.TryGetProperty("is_error", out var ie) && ie.ValueKind == JsonValueKind.True)
-            return new Failed($"harness reported an error (subtype {subtype}): {Evidence.Tail(root.TryGetProperty("result", out var rs) ? rs.ToString() : "")}");
-
-        if (root.TryGetProperty("structured_output", out var so) && so.ValueKind == JsonValueKind.Object
+        if (so.ValueKind == JsonValueKind.Object
             && so.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String
             && so.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
             && o.GetString() is "pass" or "fail" or "needs_answers")
@@ -103,7 +86,20 @@ public sealed class AgenticRunner(string harness) : IRunner
             }
             return new Completed(o.GetString() == "pass" ? Outcome.Pass : Outcome.Fail, s.GetString() ?? "", ReadString(so, "reason"), redCheck);
         }
-        return new Failed($"harness result has missing or invalid structured_output (subtype {subtype})");
+        return InvalidOutput(Subtype(stdout));
+    }
+
+    private static Failed InvalidOutput(string subtype) => new($"harness result has missing or invalid structured_output (subtype {subtype})");
+
+    /// <summary><see cref="AgentAnswered"/> carries no subtype, but the invalid-output message names it, so it is read back from the reply's stdout.</summary>
+    private static string Subtype(string stdout)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(stdout);
+            return d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("subtype", out var st) ? st.ToString() : "unknown";
+        }
+        catch (JsonException) { return "unknown"; }
     }
 
     /// <summary>The Runner, not the schema, decides whether a needs_answers result is acceptable.</summary>

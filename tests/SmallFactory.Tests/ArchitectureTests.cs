@@ -62,6 +62,12 @@ public class ArchitectureTests
     [InlineData(typeof(IJournal), "SmallFactory.Application")]
     [InlineData(typeof(FileRunStore), "SmallFactory.Infrastructure")]
     [InlineData(typeof(Journal), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(IAgent), "SmallFactory.Application")]
+    [InlineData(typeof(AgentRequest), "SmallFactory.Application")]
+    [InlineData(typeof(AgentMode), "SmallFactory.Application")]
+    [InlineData(typeof(AgentReply), "SmallFactory.Application")]
+    [InlineData(typeof(AgentResult), "SmallFactory.Application")]
+    [InlineData(typeof(ClaudeAgent), "SmallFactory.Infrastructure")]
     public void Type_lives_in_its_layer(Type type, string layer)
     {
         Assert.Equal(layer, type.Assembly.GetName().Name);

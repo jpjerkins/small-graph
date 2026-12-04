@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
@@ -13,7 +12,7 @@ public static class Propose
 
     private const int MaxFile = 8000;
 
-    public static async Task<int> RunAsync(IRunStore store, string loopId, string harness, TextWriter @out, TextWriter err, CancellationToken ct)
+    public static async Task<int> RunAsync(IRunStore store, string loopId, IAgent agent, TextWriter @out, TextWriter err, CancellationToken ct)
     {
         var loop = Loops.Outstanding(store).FirstOrDefault(l => l.Id == loopId);
         if (loop is null) { err.WriteLine($"error: no outstanding loop '{loopId}'"); return 1; }
@@ -21,32 +20,26 @@ public static class Propose
         var runDir = store.RunDir(loop.RunId);
         var prompt = BuildPrompt(store, loop);
 
-        var psi = new ProcessStartInfo(harness.Contains(Path.DirectorySeparatorChar) ? Path.GetFullPath(harness) : harness);
-        foreach (var a in new[] { "-p", prompt, "--output-format", "json", "--json-schema", Schema,
-            "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "" })
-            psi.ArgumentList.Add(a); // no built-in tools, MCP servers, settings or hooks: the Foreman can only read the evidence in the prompt
+        var reply = await agent.AskAsync(new AgentRequest(prompt, Schema, new NoTools(), TimeSpan.FromMinutes(5)), ct);
+        return reply.Result.Match(
+            answered => Report(loop, runDir, answered.Output, @out, err),
+            notStarted => Error(err, $"error: harness not found or not executable: {notStarted.Executable} ({notStarted.Error})"),
+            _ => Error(err, "error: interrupted", 130),
+            _ => Error(err, "error: harness timed out after 5 min"),
+            exited => Error(err, $"error: harness exited with exit code {exited.ExitCode}: {Evidence.Tail(reply.Stderr)}"),
+            invalid => Error(err, $"error: harness output is invalid JSON ({invalid.Message}); rerun the command"),
+            error => Error(err, $"error: harness reported an error: {Evidence.Tail(error.Result)}"),
+            _ => Error(err, "error: harness response has no structured_output; rerun the command"));
+    }
 
-        var r = await Proc.RunAsync(psi, TimeSpan.FromMinutes(5), ct);
-        switch (r.Status)
-        {
-            case ProcStatus.NotStarted: err.WriteLine($"error: harness not found or not executable: {harness} ({r.Error})"); return 2;
-            case ProcStatus.Cancelled: err.WriteLine("error: interrupted"); return 130;
-            case ProcStatus.TimedOut: err.WriteLine("error: harness timed out after 5 min"); return 2;
-        }
-        if (r.ExitCode != 0) { err.WriteLine($"error: harness exited with exit code {r.ExitCode}: {Evidence.Tail(r.Stderr)}"); return 2; }
+    private static int Error(TextWriter err, string line, int code = 2)
+    {
+        err.WriteLine(line);
+        return code;
+    }
 
-        JsonElement so;
-        try
-        {
-            var root = JsonDocument.Parse(r.Stdout).RootElement;
-            if (root.ValueKind != JsonValueKind.Object) throw new JsonException("not an object");
-            if (root.TryGetProperty("is_error", out var ie) && ie.ValueKind == JsonValueKind.True)
-            { err.WriteLine($"error: harness reported an error: {Evidence.Tail(root.TryGetProperty("result", out var rs) ? rs.ToString() : "")}"); return 2; }
-            if (!root.TryGetProperty("structured_output", out so) || so.ValueKind != JsonValueKind.Object)
-            { err.WriteLine("error: harness response has no structured_output; rerun the command"); return 2; }
-        }
-        catch (JsonException e) { err.WriteLine($"error: harness output is invalid JSON ({e.Message}); rerun the command"); return 2; }
-
+    private static int Report(OpenLoop loop, string runDir, JsonElement so, TextWriter @out, TextWriter err)
+    {
         string? Field(string k) => so.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
 
         var recipient = Field("recipient");
