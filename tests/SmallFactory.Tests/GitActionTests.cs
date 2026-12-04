@@ -183,7 +183,7 @@ public sealed class GitEnv : IDisposable
     {
         var step = new Step(action, false, timeout ?? TimeSpan.FromMinutes(5), null, null, null, 0);
         using var j = new Journal(Path.Combine(Root, "journal.jsonl"));
-        var ctx = new JobContext(step, "4-job", JobDir, RunDir, Ws, Path.Combine(RunDir, "intent.md"), Path.Combine(JobDir, "changes.md"), j);
+        var ctx = new JobContext(step, "4-job", JobDir, RunDir, Ws, Path.Combine(RunDir, "intent.md"), Path.Combine(JobDir, "changes.md"), j, new GitCli());
         var r = await new DeterministicRunner().RunAsync(ctx, ct);
         var outp = Path.Combine(JobDir, "command-output.txt");
         return (r, File.Exists(outp) ? File.ReadAllText(outp) : "");

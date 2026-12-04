@@ -32,4 +32,37 @@ public class ArchitectureTests
         Assert.Equal("SmallFactory.Domain", type.Assembly.GetName().Name);
         Assert.Equal("SmallFactory.Domain", type.Namespace);
     }
+
+    private static bool AllowedOutward(string name) =>
+        Allowed(name) || name.StartsWith("Microsoft.", StringComparison.Ordinal) || name == "SmallFactory.Domain";
+
+    [Fact]
+    public void Application_references_only_the_bcl_oneof_and_the_domain() =>
+        Assert.All(typeof(IGit).Assembly.GetReferencedAssemblies(), a => Assert.True(AllowedOutward(a.Name ?? ""), a.FullName));
+
+    [Fact]
+    public void Infrastructure_references_only_the_bcl_oneof_the_domain_and_the_application() =>
+        Assert.All(typeof(GitCli).Assembly.GetReferencedAssemblies(),
+            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name == "SmallFactory.Application", a.FullName));
+
+    [Theory]
+    [InlineData(typeof(IGit), "SmallFactory.Application")]
+    [InlineData(typeof(ProcResult), "SmallFactory.Application")]
+    [InlineData(typeof(ProcStatus), "SmallFactory.Application")]
+    [InlineData(typeof(GitRefs), "SmallFactory.Application")]
+    [InlineData(typeof(GitCli), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(Proc), "SmallFactory.Infrastructure")]
+    public void Type_lives_in_its_layer(Type type, string layer)
+    {
+        Assert.Equal(layer, type.Assembly.GetName().Name);
+        Assert.Equal(layer, type.Namespace);
+    }
+
+    [Fact]
+    public void Only_GitCli_starts_git()
+    {
+        var hits = Directory.EnumerateFiles(Path.Combine(TestEnv.RepoRoot, "src"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(f => Enumerable.Repeat(Path.GetFileName(f), File.ReadAllText(f).Split("ProcessStartInfo(\"git\")").Length - 1));
+        Assert.Equal("GitCli.cs", Assert.Single(hits));
+    }
 }

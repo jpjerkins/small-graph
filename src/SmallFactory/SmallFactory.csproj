@@ -8,7 +8,11 @@
 
   <ItemGroup>
     <Using Include="SmallFactory.Domain" />
+    <Using Include="SmallFactory.Application" />
+    <Using Include="SmallFactory.Infrastructure" />
     <ProjectReference Include="..\SmallFactory.Domain\SmallFactory.Domain.csproj" />
+    <ProjectReference Include="..\SmallFactory.Application\SmallFactory.Application.csproj" />
+    <ProjectReference Include="..\SmallFactory.Infrastructure\SmallFactory.Infrastructure.csproj" />
   </ItemGroup>
 
   <ItemGroup>

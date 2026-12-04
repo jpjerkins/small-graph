@@ -1,12 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using SmallFactory.Application;
 
-namespace SmallFactory;
-
-public enum ProcStatus { Exited, NotStarted, TimedOut, Cancelled }
-
-public sealed record ProcResult(ProcStatus Status, int ExitCode, string Stdout, string Stderr, string Combined, string? Error);
+namespace SmallFactory.Infrastructure;
 
 /// <summary>Runs a child process with redirected IO; on timeout or cancellation kills the whole process tree.</summary>
 public static class Proc

@@ -52,7 +52,7 @@ public static class Cli
         if (!File.Exists(intent)) { err.WriteLine($"error: intent file not found: {intent}"); return 3; }
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
-        var result = await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out).RunAsync(flow, intent, workspace, runsDir, ct);
+        var result = await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out, new GitCli()).RunAsync(flow, intent, workspace, runsDir, ct);
         return Report(result, @out, err);
     }
 
@@ -61,7 +61,7 @@ public static class Cli
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var harness = opts.GetValueOrDefault("--harness") ?? "claude";
         if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness);
-        var engine = new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out);
+        var engine = new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out, new GitCli());
         try { return Report(await (resume ? engine.ResumeAsync(runId, runsDir, ct) : engine.ApproveAsync(runId, runsDir, ct)), @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }

@@ -8,7 +8,7 @@ namespace SmallFactory;
 
 public sealed record JobContext(
     Step Step, string JobId, string JobDir, string RunDir, string Workspace,
-    string IntentCopy, string ChangesPath, Journal Journal, string? TriggerEvidence = null, RedExpectation? RedCheck = null,
+    string IntentCopy, string ChangesPath, Journal Journal, IGit Git, string? TriggerEvidence = null, RedExpectation? RedCheck = null,
     int Attempt = 1, string? PreviousQuestions = null, string? PreviousHandoff = null);
 
 public interface IRunner

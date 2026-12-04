@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\SmallFactory.Application\SmallFactory.Application.csproj" />
+    <ProjectReference Include="..\SmallFactory.Domain\SmallFactory.Domain.csproj" />
+  </ItemGroup>
+
+</Project>
