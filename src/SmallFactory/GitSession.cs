@@ -13,10 +13,17 @@ internal sealed class GitSession(JobContext c, CancellationToken ct)
     public JobResult? Stop { get; private set; }
     public string RunId => Path.GetFileName(c.RunDir);
 
-    public Task<ProcResult?> Git(params string[] args) => Run("git", c.Workspace, args, $"git {string.Join(' ', args)}");
+    public Task<ProcResult?> Git(params string[] args) =>
+        Run("git", left => c.Git.RunAsync(c.Workspace, args, left, ct), $"git {string.Join(' ', args)}");
 
     /// <summary>Runs <paramref name="command"/> through `/bin/sh -c` in <paramref name="dir"/>.</summary>
-    public Task<ProcResult?> Shell(string dir, string command) => Run("/bin/sh", dir, ["-c", command], $"{command}   (in {dir})");
+    public Task<ProcResult?> Shell(string dir, string command) => Run("/bin/sh", left =>
+    {
+        var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = dir };
+        psi.ArgumentList.Add("-c");
+        psi.ArgumentList.Add(command);
+        return Proc.RunAsync(psi, left, ct);
+    }, $"{command}   (in {dir})");
 
     /// <summary>Removes a disposable worktree, even after the Job was cancelled or timed out.</summary>
     public static async Task RemoveWorktree(JobContext c, string path)
@@ -29,12 +36,10 @@ internal sealed class GitSession(JobContext c, CancellationToken ct)
         }
     }
 
-    private async Task<ProcResult?> Run(string file, string dir, string[] args, string shown)
+    private async Task<ProcResult?> Run(string file, Func<TimeSpan, Task<ProcResult>> start, string shown)
     {
-        var psi = new ProcessStartInfo(file) { WorkingDirectory = dir };
-        foreach (var a in args) psi.ArgumentList.Add(a);
         var left = c.Step.Timeout - _clock.Elapsed;
-        var r = await Proc.RunAsync(psi, left > TimeSpan.Zero ? left : TimeSpan.Zero, ct);
+        var r = await start(left > TimeSpan.Zero ? left : TimeSpan.Zero);
         _log.Append($"$ {shown}\n{r.Combined}\n");
         Stop = r.Status switch
         {
@@ -65,8 +70,6 @@ internal sealed class GitSession(JobContext c, CancellationToken ct)
     public async Task<string?> DefaultBranch()
     {
         if (await Git("symbolic-ref", "refs/remotes/origin/HEAD") is not { } r) return null;
-        const string prefix = "refs/remotes/origin/";
-        var s = r.Stdout.Trim();
-        return r.ExitCode == 0 && s.StartsWith(prefix) ? s[prefix.Length..] : "main";
+        return GitRefs.DefaultBranch(r);
     }
 }

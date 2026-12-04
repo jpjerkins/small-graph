@@ -7,7 +7,7 @@ public sealed class ApprovalRefusedException(string message, int code) : Excepti
 public sealed record RunResult(string RunId, ExecStatus Status, Outcome? Outcome, string? FailedAt, string? Reason);
 
 /// <summary>Runs a Flow's Steps sequentially: one Job per Step; only a pass advances.</summary>
-public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, TextWriter progress)
+public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, TextWriter progress, IGit git)
 {
     public static string FormatDuration(TimeSpan d) =>
         d.TotalHours >= 1 ? $"{(int)d.TotalHours}h{d.Minutes:00}m{d.Seconds:00}s"
@@ -39,25 +39,16 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         return await DriveAsync(run, flow.Steps, 0, workspace, runsDir, journal, ct, routing: flow);
     }
 
-    private static async Task<string> GitOut(string dir, params string[] args)
+    private async Task<string> GitOut(string dir, params string[] args)
     {
-        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = dir };
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        var r = await Proc.RunAsync(psi, TimeSpan.FromMinutes(1), CancellationToken.None);
+        var r = await git.RunAsync(dir, args, TimeSpan.FromMinutes(1), CancellationToken.None);
         if (r.Status != ProcStatus.Exited || r.ExitCode != 0)
             throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {Evidence.Tail(r.Combined + r.Error)}");
         return r.Stdout.Trim();
     }
 
-    private static async Task<string> DefaultBranch(string workspace)
-    {
-        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = workspace };
-        foreach (var a in new[] { "symbolic-ref", "refs/remotes/origin/HEAD" }) psi.ArgumentList.Add(a);
-        var r = await Proc.RunAsync(psi, TimeSpan.FromMinutes(1), CancellationToken.None);
-        const string prefix = "refs/remotes/origin/";
-        var s = r.Stdout.Trim();
-        return r.ExitCode == 0 && s.StartsWith(prefix) ? s[prefix.Length..] : "main";
-    }
+    private async Task<string> DefaultBranch(string workspace) =>
+        GitRefs.DefaultBranch(await git.RunAsync(workspace, ["symbolic-ref", "refs/remotes/origin/HEAD"], TimeSpan.FromMinutes(1), CancellationToken.None));
 
     /// <summary>Continues a Run paused at AwaitApproval, after checking the reviewed candidate is unchanged.</summary>
     public async Task<RunResult> ApproveAsync(string runId, string runsDir, CancellationToken ct)
@@ -175,12 +166,10 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
     }
 
     /// <summary>Unified diff of two directory trees (git diff --no-index exits 1 when they differ).</summary>
-    private static async Task<string> DiffTrees(string a, string b)
-    {
-        var psi = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = Path.GetDirectoryName(a)! };
-        foreach (var x in new[] { "diff", "--no-index", "--no-color", "--", Path.GetFileName(a), Path.GetFileName(b) }) psi.ArgumentList.Add(x);
-        return (await Proc.RunAsync(psi, TimeSpan.FromMinutes(1), CancellationToken.None)).Stdout;
-    }
+    private async Task<string> DiffTrees(string a, string b) =>
+        // a is a directory inside a Job directory, so it has a parent, which the compiler cannot see.
+        (await git.RunAsync(Path.GetDirectoryName(a)!, ["diff", "--no-index", "--no-color", "--", Path.GetFileName(a), Path.GetFileName(b)],
+            TimeSpan.FromMinutes(1), CancellationToken.None)).Stdout;
 
     /// <summary>What the approver reviews after automated recovery: the finding, the recovery Jobs, the repair diff and the final checks.</summary>
     private static string RecoveryReport(RunRecord run, string runDir, List<JobRecord> triggers, List<JobRecord> recoveryJobs)

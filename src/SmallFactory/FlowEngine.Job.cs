@@ -107,7 +107,7 @@ public sealed partial class FlowEngine
         {
             File.WriteAllText(jr.ChangesPath, s.Snapshot.ChangesNow().ToMarkdown());
             var ctx = new JobContext(step, jr.Job.Id, jr.Dir, c.RunDir, step.Action == FlowLoader.MergeToMain ? c.Workspace : s.Current,
-                c.IntentCopy, jr.ChangesPath, c.Journal, path is null ? null : s.TriggerEvidence, path is null ? null : s.RedCheck,
+                c.IntentCopy, jr.ChangesPath, c.Journal, git, path is null ? null : s.TriggerEvidence, path is null ? null : s.RedCheck,
                 jr.Attempt, jr.PrevQuestions, jr.PrevHandoff);
             result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, c.Ct);
         }
@@ -123,7 +123,7 @@ public sealed partial class FlowEngine
     }
 
     /// <summary>Fails a Job that changed files it may not, and records the diff of a confined repair.</summary>
-    private static async Task<JobResult> CheckScopeAsync(DriveState s, JobRun jr, JobResult result)
+    private async Task<JobResult> CheckScopeAsync(DriveState s, JobRun jr, JobResult result)
     {
         var step = jr.Step;
         if ((result.IsT0 || result.IsT3) && jr.Before is { } before)
