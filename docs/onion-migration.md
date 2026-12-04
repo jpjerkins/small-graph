@@ -22,12 +22,20 @@ Moves small-graph to an onion architecture, one slice at a time. Each slice is o
 | 2a | Git port: `IGit`, `ProcResult`, `ProcStatus` and `GitRefs` in Application; `GitCli` and `Proc` in Infrastructure. `IGit` is injected into `FlowEngine` and `JobContext` | reorganize-v4 | **Done**, `7e6c42f` (`git-port.md`) |
 | 2b | Git commands: a `GitCommands` verb class over `IGit`, `GitException`, a `MergeResult` union, and one failure rule for every git call | code-change-v4 | **Done**, `9b37aaa` (`git-commands.md`). Finished by hand after CheckRed hit a Flow gap. The Intent's "approve with a deleted worktree" example is wrong: real output is `could not start git: …` |
 | 3a | Run-store port: `IRunStore`, `IJournal` and the `RunRecord` classes in Application; `FileRunStore` and `Journal` in Infrastructure. `FlowEngine`, `Loops` and `Propose` go through the store, and `JobContext` carries `IJournal` | reorganize-v4 | **Done**, `a6e890e` (`run-store-port.md`) |
-| 3b | Run-store evidence files: nine path-based file methods on `IRunStore` (including `LoadXml`), `JobContext` gains `IRunStore Store`, and every run-dir file call in `src/SmallFactory` goes through the store | reorganize-v4 | **Intent agreed** (`run-store-evidence.md`), not started |
+| 3b | Run-store evidence files: nine path-based file methods on `IRunStore` (including `LoadXml`), `JobContext` gains `IRunStore Store`, and every run-dir file call in `src/SmallFactory` goes through the store | reorganize-v4 | **Done**, `aed695e` (`run-store-evidence.md`) |
 | 4 | Agent port: one interface for running a Job and reading capacity. Claude is the first adapter, and `CapacityCheck` asks the registered agents instead of `Subs`. Open question: compiled-in adapters (recommended) or runtime-loaded assemblies | reorganize-v4 | todo |
 | 5 | `FlowEngine` moves to Application, and tests split into a test project per layer | reorganize-v4 | todo |
 | 6 | Remove the migration-scaffolding tests: the source-scan and type-location assertions in `ArchitectureTests.cs` | cleanup-v4 (to build) | todo |
 | later | Rename the `JobResult` case `Failed` to `Errored`, so it can't be confused with `Outcome.Fail`. Keep the serialized `"failed"` and `ExecStatus.Failed` until the status-union Intent | reorganize-v4 | parked |
 | later | `RunRecord` status as a union; a `cleanup-v4` Flow for deleting dead code or tests (slice 6 needs it) | — | parked |
+
+## Slice 4 starting points
+
+- `AgenticRunner` in `src/SmallFactory/Runners.cs` is hardwired to `claude -p`: its arguments, JSON schema and output parsing.
+- `src/SmallFactory/Capacity/Readers.cs` has `ClaudeReader`, `CodexReader` and `OpenRouterReader`. `Cli.cs` (around line 129) wires them up in a dictionary keyed by agent name.
+- Agent names are also hardcoded in `CapacityCheck.Subs`, `Policy.Subs` and `Policy.PercentSubs`.
+- After slice 3, `JobContext` carries `IGit`, `IJournal` and `IRunStore`, so an agent adapter can write its evidence through the store without touching `System.IO`.
+- Open question: compiled-in adapters (recommended) or runtime-loaded assemblies. Settle it with the `grilling` skill before drafting. Expect a size split, as slices 2 and 3 had.
 
 ## Picking a Flow
 
