@@ -145,6 +145,23 @@ public class RepeatedActionsTests
         Assert.NotNull(FlowLoader.Load(env.FlowFile));
     }
 
+    private static string NestedPolicy(string childExpr) =>
+        "[{\"WorkflowName\":\"recovery\",\"Rules\":[{\"RuleName\":\"parent\",\"SuccessEvent\":\"retry-implementation\",\"Operator\":\"Or\",\"Rules\":[{\"RuleName\":\"child\",\"Expression\":" + JsonSerializer.Serialize(childExpr) + "}]}]}]";
+
+    [Fact]
+    public void NestedRuleNamingRoutedTwiceActionWithoutId_Fails()
+    {
+        using var env = WithFlow(Routed(RetryWithId), NestedPolicy("action == \"/pass-tests\" && outcome == \"fail\""));
+        Assert.Equal("invalid flow: policy rule 'child' names action '/pass-tests', which more than one routed step uses; it must also match on id", LoadMessage(env));
+    }
+
+    [Fact]
+    public void NestedRuleMatchingOnId_Loads()
+    {
+        using var env = WithFlow(Routed(RetryWithId), NestedPolicy("action == \"/pass-tests\" && id == \"implement\" && outcome == \"fail\""));
+        Assert.NotNull(FlowLoader.Load(env.FlowFile));
+    }
+
     [Fact]
     public void RuleNamingActionRoutedOnce_NeedsNoId()
     {
