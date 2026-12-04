@@ -13,6 +13,8 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         d.TotalHours >= 1 ? $"{(int)d.TotalHours}h{d.Minutes:00}m{d.Seconds:00}s"
         : d.TotalMinutes >= 1 ? $"{(int)d.TotalMinutes}m{d.Seconds:00}s" : $"{(int)d.TotalSeconds}s";
 
+    private GitCommands Git => new(git, TimeSpan.FromMinutes(1), CancellationToken.None);
+
     private static string Now() => DateTimeOffset.UtcNow.ToString("o");
     private static string Lower(object e) => e.ToString()?.ToLowerInvariant() ?? "";
     private static string Hash(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
@@ -39,17 +41,6 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         return await DriveAsync(run, flow.Steps, 0, workspace, runsDir, journal, ct, routing: flow);
     }
 
-    private async Task<string> GitOut(string dir, params string[] args)
-    {
-        var r = await git.RunAsync(dir, args, TimeSpan.FromMinutes(1), CancellationToken.None);
-        if (r.Status != ProcStatus.Exited || r.ExitCode != 0)
-            throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {Evidence.Tail(r.Combined + r.Error)}");
-        return r.Stdout.Trim();
-    }
-
-    private async Task<string> DefaultBranch(string workspace) =>
-        GitRefs.DefaultBranch(await git.RunAsync(workspace, ["symbolic-ref", "refs/remotes/origin/HEAD"], TimeSpan.FromMinutes(1), CancellationToken.None));
-
     /// <summary>Continues a Run paused at AwaitApproval, after checking the reviewed candidate is unchanged.</summary>
     public async Task<RunResult> ApproveAsync(string runId, string runsDir, CancellationToken ct)
     {
@@ -59,17 +50,8 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         if (run.Status != "awaiting_approval" || run.Approval is not { } a)
             throw new ApprovalRefusedException($"run {runId} is not awaiting approval (status: {run.Status})", 1);
 
-        var head = await GitOut(a.Current, "rev-parse", "HEAD");
-        if (head != a.Candidate)
-            throw new ApprovalRefusedException(
-                $"candidate changed since review: worktree is at {head}, reviewed {a.Candidate}; worktree preserved at {a.Current}", 1);
-        var dirty = await GitOut(a.Current, "status", "--porcelain");
-        if (dirty.Length > 0)
-            throw new ApprovalRefusedException($"worktree {a.Current} has pending source changes:\n{dirty}", 1);
-        var target = await GitOut(run.Workspace, "rev-parse", $"refs/heads/{a.TargetBranch}");
-        if (target != a.TargetCommit)
-            throw new ApprovalRefusedException(
-                $"target branch {a.TargetBranch} moved: now {target}, reviewed against {a.TargetCommit}; worktree preserved at {a.Current}", 1);
+        try { await CheckCandidateAsync(run, a); }
+        catch (GitException e) { throw new ApprovalRefusedException($"cannot approve {runId}: {e.Message}", 1); }
 
         using var journal = new Journal(Path.Combine(runsDir, runId, "journal.jsonl"));
         journal.Write("run.approved", ("run", runId), ("candidate", a.Candidate), ("target_commit", a.TargetCommit));
@@ -77,6 +59,21 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         run.Save(yamlPath);
         progress.WriteLine($"Run {runId} approved; continuing");
         return await DriveAsync(run, a.Steps.Select(s => s.ToStep()).ToList(), a.NextStep, run.Workspace, runsDir, journal, ct, a.Current);
+    }
+
+    private async Task CheckCandidateAsync(RunRecord run, ApprovalRecord a)
+    {
+        var head = await Git.HeadAsync(a.Current);
+        if (head != a.Candidate)
+            throw new ApprovalRefusedException(
+                $"candidate changed since review: worktree is at {head}, reviewed {a.Candidate}; worktree preserved at {a.Current}", 1);
+        var dirty = await Git.StatusAsync(a.Current);
+        if (dirty.Length > 0)
+            throw new ApprovalRefusedException($"worktree {a.Current} has pending source changes:\n{dirty}", 1);
+        var target = await Git.BranchCommitAsync(run.Workspace, a.TargetBranch);
+        if (target != a.TargetCommit)
+            throw new ApprovalRefusedException(
+                $"target branch {a.TargetBranch} moved: now {target}, reviewed against {a.TargetCommit}; worktree preserved at {a.Current}", 1);
     }
 
     private static string Digest(Dictionary<string, string> hashes) =>
@@ -164,12 +161,6 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         }
         Directory.CreateDirectory(dest);
     }
-
-    /// <summary>Unified diff of two directory trees (git diff --no-index exits 1 when they differ).</summary>
-    private async Task<string> DiffTrees(string a, string b) =>
-        // a is a directory inside a Job directory, so it has a parent, which the compiler cannot see.
-        (await git.RunAsync(Path.GetDirectoryName(a)!, ["diff", "--no-index", "--no-color", "--", Path.GetFileName(a), Path.GetFileName(b)],
-            TimeSpan.FromMinutes(1), CancellationToken.None)).Stdout;
 
     /// <summary>What the approver reviews after automated recovery: the finding, the recovery Jobs, the repair diff and the final checks.</summary>
     private static string RecoveryReport(RunRecord run, string runDir, List<JobRecord> triggers, List<JobRecord> recoveryJobs)

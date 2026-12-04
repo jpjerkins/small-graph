@@ -7,35 +7,24 @@ internal static class TestInventory
 {
     private sealed record Tree(int ExitCode, IReadOnlyList<string> Keys, int Asserts);
 
-    public static async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
+    public static Task<JobResult> RunAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, async g =>
     {
-        var g = new GitSession(c, ct);
-        if (await g.Git("rev-parse", "--verify", "HEAD^{commit}") is not { } head) return g.FinishStopped();
-        if (head.ExitCode != 0) return g.Fail($"could not resolve the base commit HEAD: {Evidence.Tail(head.Combined)}");
+        var commit = await g.Commands.ResolveCommitAsync(c.Workspace, "HEAD");
         // The workspace may be a subdirectory of its repository; the base tree is listed from the same one.
-        if (await g.Git("rev-parse", "--show-prefix") is not { } prefix) return g.FinishStopped();
+        var prefix = await g.Commands.ShowPrefixAsync(c.Workspace);
 
         var tmp = Path.Combine(Path.GetTempPath(), "sg-inventory-" + Guid.NewGuid().ToString("N"));
-        try { return await CompareAsync(c, g, head.Stdout.Trim(), tmp, prefix.Stdout.Trim()); }
-        finally { await GitSession.RemoveWorktree(c, tmp); }
-    }
+        try { return await CompareAsync(c, g, commit, tmp, prefix); }
+        finally { await GitSession.DiscardWorktreeAsync(c, tmp); }
+    });
 
     private static async Task<JobResult> CompareAsync(JobContext c, GitSession g, string commit, string tmp, string prefix)
     {
-        if (await g.Git("worktree", "add", "--detach", tmp, commit) is not { } add) return g.FinishStopped();
-        if (add.ExitCode != 0) return g.Fail($"could not create the base workspace (exit {add.ExitCode}): {Evidence.Tail(add.Combined)}");
+        await g.Commands.AddDetachedWorktreeAsync(c.Workspace, tmp, commit);
         if (await ListAsync(c, g, Path.Combine(tmp, prefix), "base") is not { } before) return g.FinishStopped();
         if (await ListAsync(c, g, c.Workspace, "change") is not { } after) return g.FinishStopped();
 
-        IReadOnlyList<string> modified = [];
-        if (c.Step.Frozen)
-        {
-            // Without rename detection a rename is a deletion plus an addition; additions are filtered out.
-            if (await g.Git("diff", "--name-only", "--no-renames", "--diff-filter=a", "--relative", "-z", commit, "--", "tests") is not { } diff)
-                return g.FinishStopped();
-            if (diff.ExitCode != 0) return g.Fail($"could not compare tests/ with the base (exit {diff.ExitCode}): {Evidence.Tail(diff.Combined)}");
-            modified = diff.Stdout.Split('\0').Select(p => p.Trim()).Where(p => p.Length > 0).ToList();
-        }
+        var modified = c.Step.Frozen ? await g.Commands.ChangedFilesAsync(c.Workspace, commit, "tests") : [];
         return Judge(c, g, before, after, modified);
     }
 

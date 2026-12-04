@@ -4,4 +4,9 @@
     <ProjectReference Include="..\SmallFactory.Domain\SmallFactory.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="OneOf" Version="3.0.271" />
+    <PackageReference Include="OneOf.SourceGenerator" Version="3.0.271" />
+  </ItemGroup>
+
 </Project>

@@ -7,25 +7,23 @@ namespace SmallFactory;
 /// <summary>Runs the named test against a pinned base commit or HEAD, with the Run-changed tests overlaid in a disposable worktree.</summary>
 internal static class RedCheck
 {
-    public static async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
+    public static Task<JobResult> RunAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, g => CheckAsync(c, g, ct));
+
+    private static async Task<JobResult> CheckAsync(JobContext c, GitSession g, CancellationToken ct)
     {
-        var g = new GitSession(c, ct);
         var expectation = c.Step.ExpectedRed ?? c.RedCheck;
         if (expectation is null) return g.Fail("CheckRed needs the exact test name and expected failure from diagnosis or the Flow");
         var baseline = c.Step.RedBaseCommit ?? "HEAD";
-        if (await g.Git("rev-parse", "--verify", "--end-of-options", $"{baseline}^{{commit}}") is not { } resolved) return g.Finish(g.Stop!);
-        if (resolved.ExitCode != 0) return g.Fail($"could not resolve CheckRed base commit '{baseline}': {Evidence.Tail(resolved.Combined)}");
-        var commit = resolved.Stdout.Trim();
+        var commit = await g.Commands.ResolveCommitAsync(c.Workspace, baseline);
         if (c.Step.RedBaseCommit != null && !string.Equals(commit, baseline, StringComparison.OrdinalIgnoreCase))
             return g.Fail($"CheckRed base_commit '{baseline}' must identify a commit directly");
-        if (await g.Git("ls-files", "-m", "-o", "--exclude-standard", "--", "tests") is not { } ls) return g.Finish(g.Stop!);
+        var changed = await g.Commands.UncommittedFilesAsync(c.Workspace, "tests");
 
         var tmp = Path.Combine(Path.GetTempPath(), "sg-red-" + Guid.NewGuid().ToString("N"));
-        if (await g.Git("worktree", "add", "--detach", tmp, commit) is not { } add) return g.Finish(g.Stop!);
-        if (add.ExitCode != 0) return g.Fail($"could not create the base workspace (exit {add.ExitCode}): {Evidence.Tail(add.Combined)}");
+        await g.Commands.AddDetachedWorktreeAsync(c.Workspace, tmp, commit);
         try
         {
-            foreach (var f in ls.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Distinct())
+            foreach (var f in changed.Distinct())
             {
                 var src = Path.Combine(c.Workspace, f);
                 if (!File.Exists(src)) continue;
@@ -70,7 +68,7 @@ internal static class RedCheck
         }
         finally
         {
-            await GitSession.RemoveWorktree(c, tmp);
+            await GitSession.DiscardWorktreeAsync(c, tmp);
         }
     }
 

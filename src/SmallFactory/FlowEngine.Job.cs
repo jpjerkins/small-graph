@@ -140,7 +140,7 @@ public sealed partial class FlowEngine
             {
                 var afterDir = Path.Combine(jr.Dir, "after");
                 CopyFiles(s.Current, jr.Allowed, afterDir);
-                File.WriteAllText(Path.Combine(jr.Dir, "repair.diff"), await DiffTrees(jr.BeforeDir, afterDir));
+                File.WriteAllText(Path.Combine(jr.Dir, "repair.diff"), await Git.DiffNoIndexAsync(jr.Dir, "before", "after"));
                 Directory.Delete(afterDir, true);
             }
         }
