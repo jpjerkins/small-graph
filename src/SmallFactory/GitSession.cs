@@ -84,7 +84,7 @@ internal sealed class GitSession : IGit
 
     public JobResult Finish(JobResult r, string details = "")
     {
-        File.WriteAllText(Path.Combine(c.JobDir, "command-output.txt"), _log.ToString());
+        c.Store.WriteFile(Path.Combine(c.JobDir, "command-output.txt"), _log.ToString());
         return Evidence.Record(c, r, details);
     }
 

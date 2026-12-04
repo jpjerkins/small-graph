@@ -17,7 +17,8 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
 
     private static string Now() => DateTimeOffset.UtcNow.ToString("o");
     private static string Lower(object e) => e.ToString()?.ToLowerInvariant() ?? "";
-    private static string Hash(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
+    private static string Hash(string file) => Hash(File.ReadAllBytes(file));
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     public async Task<RunResult> RunAsync(Flow flow, string intentPath, string workspace, CancellationToken ct)
     {
@@ -103,7 +104,7 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
     private void CheckAnswered(string runId, string qPath, AwaitingRecord w)
     {
         QuestionList list;
-        try { list = QuestionList.Parse(File.ReadAllText(Path.Combine(store.RunDir(runId), qPath))); }
+        try { list = QuestionList.Parse(store.ReadFile(Path.Combine(store.RunDir(runId), qPath))); }
         catch (InvalidQuestionsException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 1); }
         if (list.FirstIncompleteBlocking() is { } qid)
             throw new ApprovalRefusedException($"cannot resume {runId}: blocking question {qid} has no complete answer", 1);
@@ -143,19 +144,18 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         return (d, revision);
     }
 
-    private static void CopyFiles(string root, IEnumerable<string> files, string dest)
+    private void CopyFiles(string root, IEnumerable<string> files, string dest)
     {
         foreach (var f in files)
         {
             if (!File.Exists(Path.Combine(root, f))) continue;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dest, f))!);
-            File.Copy(Path.Combine(root, f), Path.Combine(dest, f), overwrite: true);
+            store.CopyIn(Path.Combine(root, f), Path.Combine(dest, f));
         }
-        Directory.CreateDirectory(dest);
+        store.CreateDir(dest);
     }
 
     /// <summary>What the approver reviews after automated recovery: the finding, the recovery Jobs, the repair diff and the final checks.</summary>
-    private static string RecoveryReport(RunRecord run, string runDir, List<JobRecord> triggers, List<JobRecord> recoveryJobs)
+    private string RecoveryReport(RunRecord run, string runDir, List<JobRecord> triggers, List<JobRecord> recoveryJobs)
     {
         static string Line(JobRecord j) => $"  - {j.Action} [{j.Evidence}]: {j.Outcome ?? j.Status}{(j.Reason is null ? "" : $" ({j.Reason})")} — {j.Summary}";
         var sb = new System.Text.StringBuilder("Automated recovery changed this candidate. Review:\nOriginal finding:\n");
@@ -165,7 +165,7 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         foreach (var r in recoveryJobs)
         {
             var diff = Path.Combine(runDir, r.Evidence, "repair.diff");
-            if (File.Exists(diff)) sb.AppendLine($"Repair diff ({r.Evidence}):\n{File.ReadAllText(diff)}");
+            if (store.FileExists(diff)) sb.AppendLine($"Repair diff ({r.Evidence}):\n{store.ReadFile(diff)}");
         }
         sb.AppendLine("Final checks (after recovery):");
         foreach (var j in run.Jobs.Skip(run.Jobs.FindLastIndex(recoveryJobs.Contains) + 1)) sb.AppendLine(Line(j));

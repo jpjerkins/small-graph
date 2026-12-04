@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using SmallFactory.Application;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -48,5 +49,39 @@ public sealed class FileRunStore(string runsDir) : IRunStore
     {
         var path = JournalPath(runId);
         return File.Exists(path) ? File.ReadLines(path) : [];
+    }
+
+    public void CreateDir(string path) => Directory.CreateDirectory(path);
+
+    public void WriteFile(string path, string text)
+    {
+        CreateParent(path);
+        File.WriteAllText(path, text);
+    }
+
+    public void CopyIn(string sourcePath, string path)
+    {
+        CreateParent(path);
+        File.Copy(sourcePath, path, overwrite: true);
+    }
+
+    private static void CreateParent(string path)
+    {
+        if (Path.GetDirectoryName(path) is { } dir) Directory.CreateDirectory(dir);
+    }
+
+    public bool FileExists(string path) => File.Exists(path);
+    public string ReadFile(string path) => File.ReadAllText(path);
+    public byte[] ReadBytes(string path) => File.ReadAllBytes(path);
+    public DateTime LastWriteUtc(string path) => File.GetLastWriteTimeUtc(path);
+    public XDocument LoadXml(string path) => XDocument.Load(path);
+
+    public IReadOnlyList<string> Files(string dir, string pattern, bool recursive) => Directory.Exists(dir)
+        ? Directory.GetFiles(dir, pattern, recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal).ToList()
+        : [];
+
+    public void DeleteDir(string path)
+    {
+        if (Directory.Exists(path)) Directory.Delete(path, true);
     }
 }

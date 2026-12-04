@@ -30,7 +30,7 @@ internal static class GitActions
     /// <summary>The commit messages: title, trimmed body (if any), `Run: &lt;run id&gt;`; null without a title line.</summary>
     private static string[]? Message(JobContext c)
     {
-        var lines = File.ReadAllText(c.IntentCopy).Replace("\r\n", "\n").Split('\n');
+        var lines = c.Store.ReadFile(c.IntentCopy).Replace("\r\n", "\n").Split('\n');
         var t = Array.FindIndex(lines, l => l.StartsWith(TitlePrefix));
         if (t < 0) return null;
         var body = lines.Skip(t + 1).TakeWhile(l => !l.StartsWith("## ")).Aggregate("", (a, l) => a + l + "\n").Trim();

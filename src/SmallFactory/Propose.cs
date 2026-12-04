@@ -111,8 +111,8 @@ public static class Propose
             """);
         void Section(string title, string path)
         {
-            if (!File.Exists(path)) return;
-            var t = File.ReadAllText(path);
+            if (!store.FileExists(path)) return;
+            var t = store.ReadFile(path);
             sb.Append($"\n## {title} ({Path.GetRelativePath(runDir, path)})\n{(t.Length <= MaxFile ? t : t[..MaxFile] + "\n[truncated]")}\n");
         }
         Section("Originating Run's Intent", store.IntentCopy(loop.RunId));

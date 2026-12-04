@@ -42,7 +42,7 @@ public class GitActionFailureRuleTests
             ExpectedRed: action == "CheckRed" ? new RedExpectation("A.B", "boom") : null);
         using var journal = new Journal(Path.Combine(g.Root, "journal.jsonl"));
         var ctx = new JobContext(step, "4-job", g.JobDir, g.RunDir, g.Ws, Path.Combine(g.RunDir, "intent.md"),
-            Path.Combine(g.JobDir, "changes.md"), journal, git);
+            Path.Combine(g.JobDir, "changes.md"), journal, git, new FileRunStore(g.Root));
         var r = await new DeterministicRunner().RunAsync(ctx, CancellationToken.None);
         return new Ran(r, File.ReadAllText(Path.Combine(g.JobDir, "command-output.txt")), File.ReadAllText(Path.Combine(g.JobDir, "result.md")));
     }
@@ -377,7 +377,7 @@ public class CheckRedUnknownBaseTests
             ExpectedRed: new RedExpectation("A.B", "boom"), RedBaseCommit: new string('1', 40));
         using var journal = new Journal(Path.Combine(g.Root, "journal.jsonl"));
         var ctx = new JobContext(step, "4-job", g.JobDir, g.RunDir, g.Ws, Path.Combine(g.RunDir, "intent.md"),
-            Path.Combine(g.JobDir, "changes.md"), journal, new GitCli());
+            Path.Combine(g.JobDir, "changes.md"), journal, new GitCli(), new FileRunStore(g.Root));
 
         var done = GitEnv.Done(await new DeterministicRunner().RunAsync(ctx, CancellationToken.None));
 

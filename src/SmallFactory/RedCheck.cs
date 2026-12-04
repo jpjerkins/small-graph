@@ -35,7 +35,7 @@ internal static class RedCheck
                 File.Copy(Path.Combine(c.Workspace, f), dst, overwrite: true);
             }
             var resultsDir = Path.GetFullPath(Path.Combine(c.JobDir, "test-results"));
-            Directory.CreateDirectory(resultsDir);
+            c.Store.CreateDir(resultsDir);
             var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = tmp };
             psi.Environment["SMALL_GRAPH_CHECK_RED_RESULTS"] = resultsDir;
             psi.ArgumentList.Add("-c");
@@ -48,14 +48,14 @@ internal static class RedCheck
                 case ProcStatus.Cancelled: return g.Finish(new Interrupted());
                 case ProcStatus.TimedOut: return g.Finish(new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"));
             }
-            var reports = Directory.GetFiles(resultsDir, "*.trx", SearchOption.AllDirectories);
-            if (reports.Length == 0) return g.Finish(new Failed($"CheckRed produced no TRX test results (exit {r.ExitCode}): {Evidence.Tail(r.Combined)}"));
+            var reports = c.Store.Files(resultsDir, "*.trx", true);
+            if (reports.Count == 0) return g.Finish(new Failed($"CheckRed produced no TRX test results (exit {r.ExitCode}): {Evidence.Tail(r.Combined)}"));
 
             var matches = new List<XElement>();
             foreach (var report in reports)
             {
                 XElement? run;
-                try { run = XDocument.Load(report).Root; }
+                try { run = c.Store.LoadXml(report).Root; }
                 catch (XmlException e) { return g.Fail($"invalid TRX test results: {e.Message}"); }
                 if (run is null || run.Name.LocalName != "TestRun") return g.Fail("invalid TRX test results: expected TestRun");
                 var ns = run.Name.Namespace;

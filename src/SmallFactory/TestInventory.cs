@@ -32,7 +32,7 @@ internal static class TestInventory
     {
         if (await g.Shell(dir, c.Step.Command ?? "") is not { } r) return null;
         var keys = r.Stdout.Split('\n').Where(l => l.StartsWith("    ", StringComparison.Ordinal)).Select(Key).ToList();
-        File.WriteAllLines(Path.Combine(c.JobDir, $"{name}-tests.txt"), keys);
+        c.Store.WriteFile(Path.Combine(c.JobDir, $"{name}-tests.txt"), string.Concat(keys.Select(k => k + Environment.NewLine)));
         return new Tree(r.ExitCode, keys, CountAsserts(Path.Combine(dir, "tests")));
     }
 
