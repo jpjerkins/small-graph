@@ -173,7 +173,8 @@ public partial class CodeChangeV4Tests
         public string RemoteMain => GitEnv.Git(G.Remote, "rev-parse", "main").Trim();
 
         /// <param name="calls">Per agentic Action, one shell snippet per call (the last repeats). A snippet ends by calling <c>emit</c>.</param>
-        public async Task RunAsync(Dictionary<string, string[]> calls, string? redResults = null)
+        /// <param name="buildFailures">When set, the `dotnet build` gates run a script that fails this many times in total, then passes.</param>
+        public async Task RunAsync(Dictionary<string, string[]> calls, string? redResults = null, int? buildFailures = null)
         {
             var g = G; var env = Env;
             Directory.CreateDirectory(Path.Combine(g.Ws, "tests"));
@@ -213,6 +214,11 @@ public partial class CodeChangeV4Tests
             yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)command:\s*dotnet build\s*$", "$1command: true", System.Text.RegularExpressions.RegexOptions.Multiline);
             yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)command:(?!\s*true\s*$).*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", System.Text.RegularExpressions.RegexOptions.Multiline);
             yaml = System.Text.RegularExpressions.Regex.Replace(yaml, @"^(\s*)coverage_dir:.*$", "$1coverage_dir: cov", System.Text.RegularExpressions.RegexOptions.Multiline);
+            if (buildFailures is int bf)
+            {
+                env.Script("build.sh", $"f='{env.Root}/cnt-build'; c=$(cat \"$f\" 2>/dev/null || echo 0); c=$((c+1)); echo $c > \"$f\"; [ $c -gt {bf} ] || {{ echo 'error CS0001: does not compile'; exit 1; }}\n");
+                yaml = yaml.Replace("command: true", $"command: sh {Path.Combine(env.Root, "build.sh")}");
+            }
             env.WriteFlow(yaml);
 
             var sb = new System.Text.StringBuilder();
@@ -263,6 +269,39 @@ public partial class CodeChangeV4Tests
 
     private static readonly string[] Start = ["MoveToWorktree", "/write-tests-v2", "CheckCommand", "Commit", "/pass-tests-v2"];
     private static readonly string[] Recover = ["/diagnose-test-failure", "/repair-tests", "CheckRed", "/pass-tests-v2", "CheckTests", "/verify-v2", "Commit"];
+
+    // tests that do not compile: one rewrite, then the build check again
+
+    [Fact]
+    public async Task TestsDoNotCompile_RewrittenOnce_ThenContinuesAndWaitsForApproval()
+    {
+        using var s = new Scn();
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {Pass}"]), buildFailures: 1);
+
+        Assert.True(s.Code == 0, s.Text);
+        Assert.Equal(["MoveToWorktree", "/write-tests-v2", "CheckCommand", "/write-tests-v2", "CheckCommand", "Commit", "/pass-tests-v2", "CheckTests", "/verify-v2", "Commit"], s.Actions);
+        Assert.Equal(["rewrite-tests#1"], Routes(s));
+        Assert.Equal("awaiting_approval", s.Status);
+        Assert.Equal(s.Before, s.RemoteMain);
+
+        var trigger = s.Env.Jobs().First(j => (string)j["action"] == "CheckCommand");
+        var retry = s.Env.Jobs().Last(j => (string)j["action"] == "/write-tests-v2");
+        var prompt = File.ReadAllText(Path.Combine(s.Env.RunDir, (string)retry["evidence"], "prompt.md"));
+        Assert.Contains((string)trigger["evidence"], prompt);
+    }
+
+    [Fact]
+    public async Task TestsDoNotCompile_AfterTheRewrite_EndsFailed()
+    {
+        using var s = new Scn();
+        await s.RunAsync(Calls(WriteTests(), [$"{Impl}; {Pass}"]), buildFailures: 2);
+
+        Assert.Equal(1, s.Code);
+        Assert.Equal(["MoveToWorktree", "/write-tests-v2", "CheckCommand", "/write-tests-v2", "CheckCommand"], s.Actions);
+        Assert.DoesNotContain("/pass-tests-v2", s.Actions);
+        Assert.DoesNotContain("Commit", s.Actions);
+        Assert.Equal(1, s.Loops());
+    }
 
     // 1. normal pass publishes automatically
 

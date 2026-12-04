@@ -209,6 +209,7 @@ public class RepeatedActionsTests
             ("verify-found-implementation-defect", "retry-implementation", "action == \"/verify-v2\" && outcome == \"fail\" && reason == \"implementation_defect\""),
             ("diagnosed-test-defect", "repair-tests", "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"test_defect\""),
             ("diagnosed-implementation-defect", "retry-implementation", "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"implementation_defect\""),
+            ("tests-do-not-compile", "rewrite-tests", "action == \"CheckCommand\" && id == \"tests-compile\" && outcome == \"fail\" && reason == \"command_failed\""),
         ], rules);
     }
 

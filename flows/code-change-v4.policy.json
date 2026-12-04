@@ -13,7 +13,9 @@
       { "RuleName": "diagnosed-test-defect", "SuccessEvent": "repair-tests",
         "Expression": "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"test_defect\"" },
       { "RuleName": "diagnosed-implementation-defect", "SuccessEvent": "retry-implementation",
-        "Expression": "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"implementation_defect\"" }
+        "Expression": "action == \"/diagnose-test-failure\" && outcome == \"pass\" && reason == \"implementation_defect\"" },
+      { "RuleName": "tests-do-not-compile", "SuccessEvent": "rewrite-tests",
+        "Expression": "action == \"CheckCommand\" && id == \"tests-compile\" && outcome == \"fail\" && reason == \"command_failed\"" }
     ]
   }
 ]

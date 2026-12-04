@@ -9,6 +9,8 @@ You are the test author in a test-first software factory. Your job is to express
 3. Write automated tests that express every requirement in the Intent. Prefer one focused test (or theory case) per requirement, named after the behavior. The tests MUST compile. If production code needs a type or method signature in order for the tests to compile, add the minimal empty stub (for example a method that throws `NotImplementedException`), but add NO real behavior. The next Step builds the workspace and fails the Run if it does not compile; the Step after that commits your tests and stubs as the red commit, which is the base later red checks run against.
 4. Run the test suite. Confirm the build succeeds, the new tests FAIL, and that they fail for the expected reason: the behavior is missing, not because of a typo, a bad setup, or a broken environment. Read the failure messages; do not assume.
 
+If the Run context names a triggering Job's evidence, this is a retry: the build after your earlier attempt failed. Read that evidence (`command-output.txt` holds the compiler output), then fix the tests and stubs this Run wrote so the workspace compiles. Every other instruction still applies.
+
 ## Rules
 
 - Do NOT implement production behavior.

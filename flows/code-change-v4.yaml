@@ -6,6 +6,7 @@ steps:
   - action: CheckCommand
     id: tests-compile
     command: dotnet build
+    route_on: [fail]
   - action: Commit
     id: red-tests
   - action: /pass-tests-v2
@@ -41,6 +42,13 @@ recovery:
       - action: CheckRed
         command: dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"
     return_to: implement
+  rewrite-tests:
+    max_attempts: 1
+    steps:
+      - action: /write-tests-v2
+      - action: CheckCommand
+        command: dotnet build
+    return_to: red-tests
   retry-implementation:
     max_attempts: 1
     steps:
