@@ -1,10 +1,11 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using SmallFactory.Application;
 
-namespace SmallFactory;
+namespace SmallFactory.Infrastructure;
 
 /// <summary>Append-only JSON Lines journal, flushed after every event.</summary>
-public sealed class Journal : IDisposable
+public sealed class Journal : IJournal
 {
     private static readonly JsonSerializerOptions Json = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly StreamWriter _w;

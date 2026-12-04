@@ -52,7 +52,7 @@ public static class Cli
         if (!File.Exists(intent)) { err.WriteLine($"error: intent file not found: {intent}"); return 3; }
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
-        var result = await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out, new GitCli()).RunAsync(flow, intent, workspace, runsDir, ct);
+        var result = await new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir)).RunAsync(flow, intent, workspace, ct);
         return Report(result, @out, err);
     }
 
@@ -61,8 +61,8 @@ public static class Cli
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var harness = opts.GetValueOrDefault("--harness") ?? "claude";
         if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness);
-        var engine = new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out, new GitCli());
-        try { return Report(await (resume ? engine.ResumeAsync(runId, runsDir, ct) : engine.ApproveAsync(runId, runsDir, ct)), @out, err); }
+        var engine = new FlowEngine(new AgenticRunner(harness), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir));
+        try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }
 
@@ -101,15 +101,16 @@ public static class Cli
             opts[args[i]] = args[i + 1];
         }
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
-        if (propose) return await Propose.RunAsync(runsDir, args[2], opts.GetValueOrDefault("--harness") ?? "claude", @out, err, ct);
+        var store = new FileRunStore(runsDir);
+        if (propose) return await Propose.RunAsync(store, args[2], opts.GetValueOrDefault("--harness") ?? "claude", @out, err, ct);
         if (!close)
         {
-            foreach (var l in Loops.Outstanding(runsDir)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason.ReplaceLineEndings(" ")}");
+            foreach (var l in Loops.Outstanding(store)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason.ReplaceLineEndings(" ")}");
             return 0;
         }
         if (!opts.TryGetValue("--disposition", out var disposition) || string.IsNullOrWhiteSpace(disposition))
         { err.WriteLine("error: --disposition must not be blank"); return 3; }
-        if (Loops.Close(runsDir, args[2], disposition, opts.GetValueOrDefault("--evidence")) is not { } closed)
+        if (Loops.Close(store, args[2], disposition, opts.GetValueOrDefault("--evidence")) is not { } closed)
         { err.WriteLine($"error: no outstanding loop '{args[2]}'"); return 1; }
         @out.WriteLine($"Closed loop {closed}");
         return 0;

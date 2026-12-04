@@ -43,7 +43,7 @@ public class ArchitectureTests
     [Fact]
     public void Infrastructure_references_only_the_bcl_oneof_the_domain_and_the_application() =>
         Assert.All(typeof(GitCli).Assembly.GetReferencedAssemblies(),
-            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name == "SmallFactory.Application", a.FullName));
+            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet", a.FullName));
 
     [Theory]
     [InlineData(typeof(IGit), "SmallFactory.Application")]
@@ -52,6 +52,16 @@ public class ArchitectureTests
     [InlineData(typeof(GitRefs), "SmallFactory.Application")]
     [InlineData(typeof(GitCli), "SmallFactory.Infrastructure")]
     [InlineData(typeof(Proc), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(RunRecord), "SmallFactory.Application")]
+    [InlineData(typeof(JobRecord), "SmallFactory.Application")]
+    [InlineData(typeof(StepRecord), "SmallFactory.Application")]
+    [InlineData(typeof(ApprovalRecord), "SmallFactory.Application")]
+    [InlineData(typeof(AwaitingRecord), "SmallFactory.Application")]
+    [InlineData(typeof(IntentRef), "SmallFactory.Application")]
+    [InlineData(typeof(IRunStore), "SmallFactory.Application")]
+    [InlineData(typeof(IJournal), "SmallFactory.Application")]
+    [InlineData(typeof(FileRunStore), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(Journal), "SmallFactory.Infrastructure")]
     public void Type_lives_in_its_layer(Type type, string layer)
     {
         Assert.Equal(layer, type.Assembly.GetName().Name);
@@ -64,5 +74,16 @@ public class ArchitectureTests
         var hits = Directory.EnumerateFiles(Path.Combine(TestEnv.RepoRoot, "src"), "*.cs", SearchOption.AllDirectories)
             .SelectMany(f => Enumerable.Repeat(Path.GetFileName(f), File.ReadAllText(f).Split("ProcessStartInfo(\"git\")").Length - 1));
         Assert.Equal("GitCli.cs", Assert.Single(hits));
+    }
+
+    [Theory]
+    [InlineData("run.yaml")]
+    [InlineData("journal.jsonl")]
+    [InlineData("intent.md")]
+    public void Only_FileRunStore_names_the_run_files(string name)
+    {
+        var hits = Directory.EnumerateFiles(Path.Combine(TestEnv.RepoRoot, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => File.ReadAllText(f).Contains($"\"{name}\"")).Select(f => Path.GetFileName(f));
+        Assert.Equal("FileRunStore.cs", Assert.Single(hits));
     }
 }

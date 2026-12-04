@@ -64,8 +64,8 @@ public class UnitTests
         using var cts = new CancellationTokenSource();
         var runner = new CancelThenFail(cts);
         var flow = FlowLoader.Load(env.FlowFile);
-        var result = await new FlowEngine(runner, runner, TextWriter.Null, new GitCli())
-            .RunAsync(flow, env.Intent, env.Workspace, env.RunsDir, cts.Token);
+        var result = await new FlowEngine(runner, runner, TextWriter.Null, new GitCli(), new FileRunStore(env.RunsDir))
+            .RunAsync(flow, env.Intent, env.Workspace, cts.Token);
 
         Assert.Equal(ExecStatus.Interrupted, result.Status);
         Assert.Equal("interrupted", env.RunYaml()["status"]);

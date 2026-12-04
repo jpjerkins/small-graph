@@ -258,11 +258,11 @@ public class FlowEngineGitFailureTests
     private static string AwaitingRun(TestEnv env, string current)
     {
         var yaml = Path.Combine(Directory.CreateDirectory(Path.Combine(env.RunsDir, "r1")).FullName, "run.yaml");
-        new RunRecord
+        new FileRunStore(env.RunsDir).Save(new RunRecord
         {
             Id = "r1", Workspace = env.Workspace, Status = "awaiting_approval",
             Approval = new ApprovalRecord { Current = current, Candidate = "aaa", TargetBranch = "main", TargetCommit = "bbb" },
-        }.Save(yaml);
+        });
         return yaml;
     }
 
@@ -288,7 +288,7 @@ public class FlowEngineGitFailureTests
         var runner = new PassRunner();
 
         var e = await Assert.ThrowsAsync<ApprovalRefusedException>(() =>
-            new FlowEngine(runner, runner, TextWriter.Null, git).ApproveAsync("r1", env.RunsDir, CancellationToken.None));
+            new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir)).ApproveAsync("r1", CancellationToken.None));
 
         Assert.Equal($"cannot approve r1: {Message(status, verb)}", e.Message);
         Assert.Equal(1, e.Code);
@@ -335,8 +335,8 @@ public class FlowEngineGitFailureTests
         var git = new ScriptedGit(a => string.Join(' ', a) == command ? Broken(status) : Healthy(string.Join(' ', a)));
         var runner = new PassRunner();
 
-        var result = await new FlowEngine(runner, runner, TextWriter.Null, git).RunAsync(
-            new Flow("f", env.FlowFile, [Deterministic("AwaitApproval")]), env.Intent, env.Workspace, env.RunsDir, CancellationToken.None);
+        var result = await new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir)).RunAsync(
+            new Flow("f", env.FlowFile, [Deterministic("AwaitApproval")]), env.Intent, env.Workspace, CancellationToken.None);
 
         Assert.Equal(ExecStatus.Failed, result.Status);
         Assert.Equal(Message(status, verb), result.Reason);
@@ -354,8 +354,8 @@ public class FlowEngineGitFailureTests
         var runner = new PassRunner();
         var repair = new Step("/repair", true, TimeSpan.FromMinutes(5), null, null, null, 0, ConfineTo: "tests/");
 
-        var result = await new FlowEngine(runner, runner, TextWriter.Null, git).RunAsync(
-            new Flow("f", env.FlowFile, [repair]), env.Intent, env.Workspace, env.RunsDir, CancellationToken.None);
+        var result = await new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir)).RunAsync(
+            new Flow("f", env.FlowFile, [repair]), env.Intent, env.Workspace, CancellationToken.None);
 
         Assert.Equal(ExecStatus.Failed, result.Status);
         Assert.Equal(Message(status, "diff"), result.Reason);

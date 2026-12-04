@@ -13,13 +13,13 @@ public static class Propose
 
     private const int MaxFile = 8000;
 
-    public static async Task<int> RunAsync(string runsDir, string loopId, string harness, TextWriter @out, TextWriter err, CancellationToken ct)
+    public static async Task<int> RunAsync(IRunStore store, string loopId, string harness, TextWriter @out, TextWriter err, CancellationToken ct)
     {
-        var loop = Loops.Outstanding(runsDir).FirstOrDefault(l => l.Id == loopId);
+        var loop = Loops.Outstanding(store).FirstOrDefault(l => l.Id == loopId);
         if (loop is null) { err.WriteLine($"error: no outstanding loop '{loopId}'"); return 1; }
 
-        var runDir = Path.GetDirectoryName(loop.JournalPath)!;
-        var prompt = BuildPrompt(loop, runDir);
+        var runDir = store.RunDir(loop.RunId);
+        var prompt = BuildPrompt(store, loop);
 
         var psi = new ProcessStartInfo(harness.Contains(Path.DirectorySeparatorChar) ? Path.GetFullPath(harness) : harness);
         foreach (var a in new[] { "-p", prompt, "--output-format", "json", "--json-schema", Schema,
@@ -72,10 +72,11 @@ public static class Propose
         return 0;
     }
 
-    private static string BuildPrompt(OpenLoop loop, string runDir)
+    private static string BuildPrompt(IRunStore store, OpenLoop loop)
     {
+        var runDir = store.RunDir(loop.RunId);
         string opening = "", job = "";
-        foreach (var line in File.ReadLines(loop.JournalPath))
+        foreach (var line in store.JournalLines(loop.RunId))
         {
             try
             {
@@ -114,10 +115,10 @@ public static class Propose
             var t = File.ReadAllText(path);
             sb.Append($"\n## {title} ({Path.GetRelativePath(runDir, path)})\n{(t.Length <= MaxFile ? t : t[..MaxFile] + "\n[truncated]")}\n");
         }
-        Section("Originating Run's Intent", Path.Combine(runDir, "intent.md"));
+        Section("Originating Run's Intent", store.IntentCopy(loop.RunId));
         if (job.Length > 0 && !job.Contains("..") && !Path.IsPathRooted(job))
             foreach (var f in new[] { "result.md", "command-output.txt", "stderr.txt" })
-                Section($"Triggering Job {job}: {f}", Path.Combine(runDir, "jobs", job, f));
+                Section($"Triggering Job {job}: {f}", Path.Combine(store.JobsDir(loop.RunId), job, f));
         return sb.ToString();
     }
 }
