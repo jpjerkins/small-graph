@@ -123,12 +123,12 @@ public sealed partial class FlowEngine
     private async Task<RunResult> PauseForApprovalAsync(DriveContext c, DriveState s)
     {
         if (s.Attempts.Count > 0) progress.WriteLine(RecoveryReport(c.Run, c.RunDir, s.Triggers, s.RecoveryJobs));
-        var branch = await DefaultBranch(c.Workspace);
+        var branch = await Git.DefaultBranchAsync(c.Workspace);
         var a = new ApprovalRecord
         {
             NextStep = s.Index + 1, Current = s.Current, TargetBranch = branch,
-            Candidate = await GitOut(s.Current, "rev-parse", "HEAD"),
-            TargetCommit = await GitOut(c.Workspace, "rev-parse", $"refs/heads/{branch}"),
+            Candidate = await Git.HeadAsync(s.Current),
+            TargetCommit = await Git.BranchCommitAsync(c.Workspace, branch),
             Steps = c.Steps.Select(StepRecord.From).ToList(),
         };
         c.Run.Approval = a;

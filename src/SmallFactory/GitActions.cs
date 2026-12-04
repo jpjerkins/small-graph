@@ -6,38 +6,28 @@ internal static class GitActions
     private const string TitlePrefix = "# Intent: ";
 
     /// <summary>Stages the workspace's changes and commits with a message built from the Intent.</summary>
-    public static async Task<JobResult> CommitAsync(JobContext c, CancellationToken ct)
+    public static Task<JobResult> CommitAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, async g =>
     {
-        var g = new GitSession(c, ct);
-        if (await g.Git("rev-parse", "--is-inside-work-tree") is not { } inside) return g.Finish(g.Stop!);
-        if (inside.ExitCode != 0) return g.Fail("not a git repository");
+        if (!await g.Commands.IsWorkTreeAsync(c.Workspace)) return g.Fail("not a git repository");
 
         var message = Message(c);
         if (message is null) return g.Fail($"Intent has no '{TitlePrefix}' title line");
 
-        if (await g.Git("add", "-A", "--", ".", ":(exclude,glob)[.]small-graph/**", ":(exclude,glob)[.]small-graph-coverage/**") is not { } add) return g.Finish(g.Stop!);
-        if (add.ExitCode != 0) return g.Fail($"git add failed (exit {add.ExitCode})");
+        await g.Commands.StageAllAsync(c.Workspace);
+        if (!await g.Commands.HasStagedChangesAsync(c.Workspace)) return g.Pass("nothing to commit");
 
-        if (await g.Git("diff", "--cached", "--quiet") is not { } diff) return g.Finish(g.Stop!);
-        if (diff.ExitCode == 0) return g.Pass("nothing to commit");
-
-        if (await g.Git(["commit", "-q", .. message]) is not { } commit) return g.Finish(g.Stop!);
-        if (commit.ExitCode != 0) return g.Fail($"commit failed (exit {commit.ExitCode})");
-        if (await g.Git("rev-parse", "--short", "HEAD") is not { } head) return g.Finish(g.Stop!);
-        return g.Pass($"committed {head.Stdout.Trim()}");
-    }
+        await g.Commands.CommitAsync(c.Workspace, message);
+        return g.Pass($"committed {await g.Commands.ShortHeadAsync(c.Workspace)}");
+    });
 
     /// <summary>Plain `git push`.</summary>
-    public static async Task<JobResult> PushAsync(JobContext c, CancellationToken ct)
+    public static Task<JobResult> PushAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, async g =>
     {
-        var g = new GitSession(c, ct);
-        if (await g.Git("push") is not { } push) return g.Finish(g.Stop!);
-        return push.ExitCode != 0
-            ? g.Fail($"push failed (exit {push.ExitCode}): {Evidence.Tail(push.Combined)}")
-            : g.Pass("pushed");
-    }
+        await g.Commands.PushAsync(c.Workspace);
+        return g.Pass("pushed");
+    });
 
-    /// <summary>`-m` arguments for the commit: title, trimmed body (if any), `Run: &lt;run id&gt;`; null without a title line.</summary>
+    /// <summary>The commit messages: title, trimmed body (if any), `Run: &lt;run id&gt;`; null without a title line.</summary>
     private static string[]? Message(JobContext c)
     {
         var lines = File.ReadAllText(c.IntentCopy).Replace("\r\n", "\n").Split('\n');
@@ -46,7 +36,7 @@ internal static class GitActions
         var body = lines.Skip(t + 1).TakeWhile(l => !l.StartsWith("## ")).Aggregate("", (a, l) => a + l + "\n").Trim();
         var runId = $"Run: {Path.GetFileName(c.RunDir)}";
         return body.Length == 0
-            ? ["-m", lines[t][TitlePrefix.Length..], "-m", runId]
-            : ["-m", lines[t][TitlePrefix.Length..], "-m", body, "-m", runId];
+            ? [lines[t][TitlePrefix.Length..], runId]
+            : [lines[t][TitlePrefix.Length..], body, runId];
     }
 }

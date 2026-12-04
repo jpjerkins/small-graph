@@ -232,7 +232,7 @@ Start from a **clean** tree, because everything changed in the workspace is comm
 
 ### `Push`
 
-Plain `git push` in the current workspace (no force, remote, branch or `--set-upstream`). `pass` on exit 0; otherwise `fail` with `push failed` and the tail of git's output. A branch with no upstream just fails.
+Plain `git push` in the current workspace (no force, remote, branch or `--set-upstream`). `pass` on exit 0; otherwise `fail` with `git push failed (exit N)` and the tail of git's output. A branch with no upstream just fails.
 
 ### `MoveToWorktree`
 
