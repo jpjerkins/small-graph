@@ -40,5 +40,6 @@ recovery:
     max_attempts: 1
     steps:
       - action: /pass-tests-v2
+        id: retry-implement
         route_on: [fail]
     return_to: check-tests
