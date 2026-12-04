@@ -3,16 +3,15 @@ namespace SmallFactory;
 public sealed partial class FlowEngine
 {
     /// <summary>What stays fixed while a Run is driven.</summary>
-    private sealed record DriveContext(RunRecord Run, IReadOnlyList<Step> Steps, string Workspace, string RunsDir, Journal Journal,
+    private sealed record DriveContext(RunRecord Run, IReadOnlyList<Step> Steps, string Workspace, IRunStore Store, IJournal Journal,
         Flow? Routing, CancellationToken Ct)
     {
         internal string Id { get; } = Run.Id;
-        internal string RunDir { get; } = Path.Combine(RunsDir, Run.Id);
-        internal string JobsDir => Path.Combine(RunDir, "jobs");
-        internal string IntentCopy => Path.Combine(RunDir, "intent.md");
+        internal string RunDir { get; } = Store.RunDir(Run.Id);
+        internal string JobsDir => Store.JobsDir(Id);
+        internal string IntentCopy => Store.IntentCopy(Id);
         internal string IntentPath { get; } = Run.Intent.Path;
         internal string IntentHash { get; } = Run.Intent.Sha256;
-        internal string YamlPath => Path.Combine(RunDir, "run.yaml");
     }
 
     /// <summary>What changes as the drive loop advances.</summary>
@@ -34,10 +33,10 @@ public sealed partial class FlowEngine
         internal RedExpectation? RedCheck { get; set; }
     }
 
-    private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace, string runsDir,
-        Journal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null, (AwaitingRecord Wait, JobRecord Job)? resumed = null)
+    private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace,
+        IJournal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null, (AwaitingRecord Wait, JobRecord Job)? resumed = null)
     {
-        var c = new DriveContext(run, steps, workspace, runsDir, journal, routing, ct);
+        var c = new DriveContext(run, steps, workspace, store, journal, routing, ct);
         try
         {
             var s = LoadState(c, start, resumeAt, resumed?.Wait, resumed?.Job);
@@ -54,9 +53,9 @@ public sealed partial class FlowEngine
 
     private static DriveState LoadState(DriveContext c, int start, string? resumeAt, AwaitingRecord? wait, JobRecord? continuing)
     {
-        var original = WorkspaceSnapshot.Take(c.Workspace, c.RunsDir, resumeAt is null ? wait?.Baseline : null);
+        var original = WorkspaceSnapshot.Take(c.Workspace, c.Store.RunsDir, resumeAt is null ? wait?.Baseline : null);
         var current = resumeAt ?? c.Workspace;
-        var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, c.RunsDir, wait?.Baseline);
+        var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, c.Store.RunsDir, wait?.Baseline);
         var attempts = new Dictionary<string, int>(wait?.Attempts ?? []);
         var path = wait?.Path;
         var seq = path is null ? c.Steps : c.Routing!.Recovery![path].Steps;
@@ -95,7 +94,7 @@ public sealed partial class FlowEngine
     {
         var run = c.Run;
         run.Status = Lower(status); run.Outcome = outcome is { } o ? Lower(o) : null; run.Reason = reason; run.Ended = Now();
-        run.Save(c.YamlPath);
+        c.Store.Save(run);
         var unsuccessful = status == ExecStatus.Failed || outcome == Outcome.Fail;
         c.Journal.Write($"run.{run.Status}", ("outcome", run.Outcome), ("failed_at", failedAt), ("reason", reason),
             ("run", c.Id), ("loop_id", unsuccessful ? Loops.IdFor(c.Id) : null), ("loop_owner", unsuccessful ? "operator" : null),
@@ -133,7 +132,7 @@ public sealed partial class FlowEngine
         };
         c.Run.Approval = a;
         c.Run.Status = "awaiting_approval";
-        c.Run.Save(c.YamlPath);
+        c.Store.Save(c.Run);
         c.Journal.Write("run.awaiting_approval", ("run", c.Id), ("candidate", a.Candidate), ("target_branch", branch),
             ("target_commit", a.TargetCommit), ("worktree", s.Current));
         progress.WriteLine($"Run {c.Id} awaiting approval\n  candidate: {a.Candidate}\n  target: {branch} @ {a.TargetCommit}\n"

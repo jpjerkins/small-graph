@@ -1,7 +1,6 @@
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
+using SmallFactory.Domain;
 
-namespace SmallFactory;
+namespace SmallFactory.Application;
 
 public sealed class IntentRef { public string Path { get; set; } = ""; public string Sha256 { get; set; } = ""; }
 
@@ -81,10 +80,6 @@ public sealed class AwaitingRecord
 /// <summary>The YAML Run record; rewritten atomically at every state change.</summary>
 public sealed class RunRecord
 {
-    private static readonly ISerializer Yaml = new SerializerBuilder()
-        .WithNamingConvention(CamelCaseNamingConvention.Instance)
-        .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull).Build();
-
     public string Id { get; set; } = "";
     public string Flow { get; set; } = "";
     public IntentRef Intent { get; set; } = new();
@@ -98,14 +93,4 @@ public sealed class RunRecord
     public ApprovalRecord? Approval { get; set; }
     public AwaitingRecord? Awaiting { get; set; }
     public List<JobRecord> Jobs { get; set; } = [];
-
-    public static RunRecord Load(string path) =>
-        new DeserializerBuilder().WithNamingConvention(CamelCaseNamingConvention.Instance).Build().Deserialize<RunRecord>(File.ReadAllText(path));
-
-    public void Save(string path)
-    {
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, Yaml.Serialize(this));
-        File.Move(tmp, path, overwrite: true);
-    }
 }

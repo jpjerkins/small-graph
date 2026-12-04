@@ -18,12 +18,12 @@ public class GitPortTests
     {
         using var env = new TestEnv();
         var current = Directory.CreateDirectory(Path.Combine(env.Root, "current")).FullName;
-        var runDir = Directory.CreateDirectory(Path.Combine(env.RunsDir, "r1")).FullName;
-        new RunRecord
+        Directory.CreateDirectory(Path.Combine(env.RunsDir, "r1"));
+        new FileRunStore(env.RunsDir).Save(new RunRecord
         {
             Id = "r1", Workspace = env.Workspace, Status = "awaiting_approval",
             Approval = new ApprovalRecord { Current = current, Candidate = "aaa", TargetBranch = "main" },
-        }.Save(Path.Combine(runDir, "run.yaml"));
+        });
 
         // a `git` first on PATH that leaves a mark: any real git process would trip it
         var marker = Path.Combine(env.Root, "git-ran");
@@ -35,7 +35,7 @@ public class GitPortTests
         {
             Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + path);
             var e = await Assert.ThrowsAsync<ApprovalRefusedException>(() =>
-                new FlowEngine(runner, runner, TextWriter.Null, git).ApproveAsync("r1", env.RunsDir, CancellationToken.None));
+                new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir)).ApproveAsync("r1", CancellationToken.None));
             Assert.StartsWith("candidate changed since review: worktree is at bbb, reviewed aaa", e.Message);
         }
         finally { Environment.SetEnvironmentVariable("PATH", path); }

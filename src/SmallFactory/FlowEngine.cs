@@ -7,7 +7,7 @@ public sealed class ApprovalRefusedException(string message, int code) : Excepti
 public sealed record RunResult(string RunId, ExecStatus Status, Outcome? Outcome, string? FailedAt, string? Reason);
 
 /// <summary>Runs a Flow's Steps sequentially: one Job per Step; only a pass advances.</summary>
-public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, TextWriter progress, IGit git)
+public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, TextWriter progress, IGit git, IRunStore store)
 {
     public static string FormatDuration(TimeSpan d) =>
         d.TotalHours >= 1 ? $"{(int)d.TotalHours}h{d.Minutes:00}m{d.Seconds:00}s"
@@ -19,46 +19,39 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
     private static string Lower(object e) => e.ToString()?.ToLowerInvariant() ?? "";
     private static string Hash(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
 
-    public async Task<RunResult> RunAsync(Flow flow, string intentPath, string workspace, string runsDir, CancellationToken ct)
+    public async Task<RunResult> RunAsync(Flow flow, string intentPath, string workspace, CancellationToken ct)
     {
         var id = $"{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}-{RandomNumberGenerator.GetHexString(4, lowercase: true)}";
-        var runDir = Path.Combine(runsDir, id);
-        var jobsDir = Path.Combine(runDir, "jobs");
-        Directory.CreateDirectory(jobsDir);
-        var copy = Path.Combine(runDir, "intent.md");
-        File.Copy(intentPath, copy);
         var intentHash = Hash(intentPath);
-        var yamlPath = Path.Combine(runDir, "run.yaml");
         var run = new RunRecord
         {
             Id = id, Flow = flow.Path, Workspace = workspace, Started = Now(),
             Intent = new IntentRef { Path = intentPath, Sha256 = intentHash },
         };
-        run.Save(yamlPath);
-        using var journal = new Journal(Path.Combine(runDir, "journal.jsonl"));
+        store.Create(run, intentPath);
+        using var journal = store.OpenJournal(id);
         journal.Write("run.started", ("run", id), ("flow", flow.Path), ("intent_sha256", intentHash), ("workspace", workspace));
-        progress.WriteLine($"Run {id} started → {runDir}");
-        return await DriveAsync(run, flow.Steps, 0, workspace, runsDir, journal, ct, routing: flow);
+        progress.WriteLine($"Run {id} started → {store.RunDir(id)}");
+        return await DriveAsync(run, flow.Steps, 0, workspace, journal, ct, routing: flow);
     }
 
     /// <summary>Continues a Run paused at AwaitApproval, after checking the reviewed candidate is unchanged.</summary>
-    public async Task<RunResult> ApproveAsync(string runId, string runsDir, CancellationToken ct)
+    public async Task<RunResult> ApproveAsync(string runId, CancellationToken ct)
     {
-        var yamlPath = Path.Combine(runsDir, runId, "run.yaml");
-        if (!File.Exists(yamlPath)) throw new ApprovalRefusedException($"no such run '{runId}' in {runsDir}", 3);
-        var run = RunRecord.Load(yamlPath);
+        if (!store.Exists(runId)) throw new ApprovalRefusedException($"no such run '{runId}' in {store.RunsDir}", 3);
+        var run = store.Load(runId);
         if (run.Status != "awaiting_approval" || run.Approval is not { } a)
             throw new ApprovalRefusedException($"run {runId} is not awaiting approval (status: {run.Status})", 1);
 
         try { await CheckCandidateAsync(run, a); }
         catch (GitException e) { throw new ApprovalRefusedException($"cannot approve {runId}: {e.Message}", 1); }
 
-        using var journal = new Journal(Path.Combine(runsDir, runId, "journal.jsonl"));
+        using var journal = store.OpenJournal(runId);
         journal.Write("run.approved", ("run", runId), ("candidate", a.Candidate), ("target_commit", a.TargetCommit));
         run.Status = "running";
-        run.Save(yamlPath);
+        store.Save(run);
         progress.WriteLine($"Run {runId} approved; continuing");
-        return await DriveAsync(run, a.Steps.Select(s => s.ToStep()).ToList(), a.NextStep, run.Workspace, runsDir, journal, ct, a.Current);
+        return await DriveAsync(run, a.Steps.Select(s => s.ToStep()).ToList(), a.NextStep, run.Workspace, journal, ct, a.Current);
     }
 
     private async Task CheckCandidateAsync(RunRecord run, ApprovalRecord a)
@@ -81,41 +74,40 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
             string.Join("\n", hashes.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}:{kv.Value}"))))).ToLowerInvariant();
 
     /// <summary>Starts a fresh invocation of the Job that is waiting for answers, once its blocking questions are answered.</summary>
-    public async Task<RunResult> ResumeAsync(string runId, string runsDir, CancellationToken ct)
+    public async Task<RunResult> ResumeAsync(string runId, CancellationToken ct)
     {
-        var yamlPath = Path.Combine(runsDir, runId, "run.yaml");
-        var (run, w, job, questions) = LoadAwaiting(runId, runsDir, yamlPath);
-        CheckAnswered(runId, runsDir, questions, w);
+        var (run, w, job, questions) = LoadAwaiting(runId);
+        CheckAnswered(runId, questions, w);
         var flow = LoadResumeFlow(runId, run.Flow, w);
 
-        using var journal = new Journal(Path.Combine(runsDir, runId, "journal.jsonl"));
+        using var journal = store.OpenJournal(runId);
         journal.Write("run.resumed", ("run", runId), ("job", job.Id), ("attempt", (job.Attempt ?? 1) + 1));
         run.Status = "running";
         run.Awaiting = null;
-        run.Save(yamlPath);
+        store.Save(run);
         progress.WriteLine($"Run {runId} resuming {job.Id}");
-        return await DriveAsync(run, flow.Steps, w.StepIndex, run.Workspace, runsDir, journal, ct,
+        return await DriveAsync(run, flow.Steps, w.StepIndex, run.Workspace, journal, ct,
             w.Current == run.Workspace ? null : w.Current, flow, (w, job));
     }
 
-    private static (RunRecord Run, AwaitingRecord Wait, JobRecord Job, string Questions) LoadAwaiting(string runId, string runsDir, string yamlPath)
+    private (RunRecord Run, AwaitingRecord Wait, JobRecord Job, string Questions) LoadAwaiting(string runId)
     {
-        if (!File.Exists(yamlPath)) throw new ApprovalRefusedException($"no such run '{runId}' in {runsDir}", 3);
-        var run = RunRecord.Load(yamlPath);
+        if (!store.Exists(runId)) throw new ApprovalRefusedException($"no such run '{runId}' in {store.RunsDir}", 3);
+        var run = store.Load(runId);
         if (run.Status != "awaiting_answers" || run.Awaiting is not { } w
             || run.Jobs.LastOrDefault(j => j.Status == "awaiting_answers") is not { Questions: { } qPath } job)
             throw new ApprovalRefusedException($"run {runId} is not awaiting answers (status: {run.Status})", 1);
         return (run, w, job, qPath);
     }
 
-    private static void CheckAnswered(string runId, string runsDir, string qPath, AwaitingRecord w)
+    private void CheckAnswered(string runId, string qPath, AwaitingRecord w)
     {
         QuestionList list;
-        try { list = QuestionList.Parse(File.ReadAllText(Path.Combine(runsDir, runId, qPath))); }
+        try { list = QuestionList.Parse(File.ReadAllText(Path.Combine(store.RunDir(runId), qPath))); }
         catch (InvalidQuestionsException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 1); }
         if (list.FirstIncompleteBlocking() is { } qid)
             throw new ApprovalRefusedException($"cannot resume {runId}: blocking question {qid} has no complete answer", 1);
-        if (Digest(WorkspaceSnapshot.Take(w.Current, runsDir).Hashes()) != w.Digest)
+        if (Digest(WorkspaceSnapshot.Take(w.Current, store.RunsDir).Hashes()) != w.Digest)
             throw new ApprovalRefusedException($"cannot resume {runId}: candidate changed since handoff", 1);
     }
 

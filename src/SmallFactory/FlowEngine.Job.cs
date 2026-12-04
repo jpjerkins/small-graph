@@ -80,7 +80,7 @@ public sealed partial class FlowEngine
         if (jr.Step.Agentic) job.Attempt = jr.Attempt;
         job.Status = "running"; job.Ended = null;
         if (!c.Run.Jobs.Contains(job)) c.Run.Jobs.Add(job);
-        c.Run.Save(c.YamlPath);
+        c.Store.Save(c.Run);
         c.Journal.Write("job.started", ("job", job.Id), ("action", jr.Step.Action), ("runner", job.Runner), ("attempt", job.Attempt));
         progress.WriteLine($"{jr.Tag} ({job.Runner}) started");
         jr.Clock.Start();
@@ -173,7 +173,7 @@ public sealed partial class FlowEngine
         job.Status = status == ExecStatus.AwaitingAnswers ? "awaiting_answers" : Lower(status);
         job.Outcome = outcome is { } oc ? Lower(oc) : null;
         if (status == ExecStatus.Completed) { job.Summary = text; job.Reason = why; } else if (status != ExecStatus.AwaitingAnswers) job.Reason = text;
-        c.Run.Save(c.YamlPath);
+        c.Store.Save(c.Run);
         return new JobEnd(status, outcome, text, why, took);
     }
 
@@ -188,8 +188,8 @@ public sealed partial class FlowEngine
         {
             s.Current = Path.GetFullPath(WorktreeActions.PathFor(c.Workspace, c.Id));
             c.Run.Worktree = s.Current;
-            c.Run.Save(c.YamlPath);
-            s.Snapshot = WorkspaceSnapshot.Take(s.Current, c.RunsDir);
+            c.Store.Save(c.Run);
+            s.Snapshot = WorkspaceSnapshot.Take(s.Current, c.Store.RunsDir);
         }
         else if (step.Action == FlowLoader.MergeToMain) { s.Current = c.Workspace; s.Snapshot = s.Original; }
         return null;
@@ -207,7 +207,7 @@ public sealed partial class FlowEngine
             TriggerEvidence = s.TriggerEvidence, RedTestName = s.RedCheck?.TestName, RedExpectedFailure = s.RedCheck?.ExpectedFailure,
         };
         c.Run.Status = "awaiting_answers";
-        c.Run.Save(c.YamlPath);
+        c.Store.Save(c.Run);
         c.Journal.Write("job.awaiting_answers", ("job", jr.Job.Id), ("attempt", jr.Attempt), ("questions", w.Questions), ("handoff", w.Handoff));
         c.Journal.Write("run.awaiting_answers", ("run", c.Id), ("job", jr.Job.Id), ("attempt", jr.Attempt));
         progress.WriteLine($"{jr.Tag} awaiting answers in {took}");

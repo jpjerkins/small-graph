@@ -84,7 +84,7 @@ public class LoopsProposeTests
     {
         using var c = new Case();
         c.MakeLoop("tests failed", "3-checktests", CompatCase_Result, CompatCase_Output);
-        Assert.Equal(LoopId, Loops.Close(c.RunsDir, LoopId, "handled", null));
+        Assert.Equal(LoopId, Loops.Close(new FileRunStore(c.RunsDir), LoopId, "handled", null));
         c.Env.Harness = c.Foreman(IntentOwnerResponse);
         var (code, _, err) = await c.ProposeAsync();
         Assert.NotEqual(0, code);
