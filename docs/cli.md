@@ -134,7 +134,7 @@ Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/acti
     changes.md                  workspace changes since Run start (rewritten after the Job)
     result.md                   Outcome/summary or failure reason (+ details)
     # agentic:       prompt.md, harness-output.json, stderr.txt
-    # CheckTests:    command-output.txt, coverage.cobertura.xml
+    # CheckTests:    command-output.txt, coverage.cobertura.xml (several reports: coverage/<path>)
     # Commit, Push, MoveToWorktree, MergeToMain, CleanUpWorktree: command-output.txt
 ```
 
@@ -192,13 +192,14 @@ At Run start the workspace is snapshotted (relative path to sha256). Before each
 
 ## CheckTests and the coverage threshold
 
-`CheckTests` runs the Flow's `command`, then reads the newest `*.cobertura.xml` under `coverage_dir` and compares the root `line-rate` (invariant culture) with `min_line_rate`.
+`CheckTests` runs the Flow's `command`, then reads every `*.cobertura.xml` under `coverage_dir` and compares the line rate (invariant culture) with `min_line_rate`. With one report, that is its root `line-rate`. With several, it is the share of covered lines in their union: a line is keyed by package name, class filename and line number, and is covered when any report hit it. Assemblies that no test project loads appear in no report and so are not counted.
 
 | Situation | Result |
 | --- | --- |
 | command exits non-zero | Completed, Outcome `fail`: `tests failed (exit N)` |
 | exit 0, no report found | Completed, `fail`: `no coverage report found` |
 | exit 0, report unparseable | Completed, `fail`: `unparseable coverage report ...` (a check that cannot establish coverage is a negative result, not a crash) |
+| exit 0, several reports with no lines at all | Completed, `fail`: `no coverable lines in <n> coverage reports` |
 | line rate below threshold | Completed, `fail`: `line coverage 0.72 < 0.80` |
 | otherwise | Completed, `pass`: `tests passed; line coverage 0.91 ≥ 0.80` |
 | cannot start, or timeout | Failed (Runner failure) |

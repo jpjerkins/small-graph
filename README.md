@@ -134,7 +134,7 @@ Use these files to understand a Run, especially one that failed. Start with `run
   intent.md         copy of the Intent
   jobs/<n>-<action>/
     prompt.md, harness-output.json, stderr.txt   (agentic)
-    command-output.txt, coverage.cobertura.xml   (CheckTests)
+    command-output.txt, coverage.cobertura.xml   (CheckTests; several reports: coverage/)
     result.md, changes.md
 ```
 
