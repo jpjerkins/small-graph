@@ -8,7 +8,7 @@ namespace SmallFactory;
 
 public sealed record JobContext(
     Step Step, string JobId, string JobDir, string RunDir, string Workspace,
-    string IntentCopy, string ChangesPath, IJournal Journal, IGit Git, string? TriggerEvidence = null, RedExpectation? RedCheck = null,
+    string IntentCopy, string ChangesPath, IJournal Journal, IGit Git, IRunStore Store, string? TriggerEvidence = null, RedExpectation? RedCheck = null,
     int Attempt = 1, string? PreviousQuestions = null, string? PreviousHandoff = null);
 
 public interface IRunner
@@ -25,7 +25,7 @@ internal static class Evidence
             failed => $"- Execution status: failed (Runner failure)\n- Reason: {failed.Reason}\n",
             _ => "- Execution status: interrupted\n",
             w => $"- Execution status: awaiting answers\n- Questions: {w.Questions}\n- Handoff: {w.Handoff}\n");
-        File.WriteAllText(Path.Combine(c.JobDir, "result.md"), $"# {c.Step.Action}\n\n{body}{details}");
+        c.Store.WriteFile(Path.Combine(c.JobDir, "result.md"), $"# {c.Step.Action}\n\n{body}{details}");
         return r;
     }
 
@@ -43,9 +43,9 @@ public sealed class AgenticRunner(string harness) : IRunner
         if (skill is null || !File.Exists(skill))
             return Evidence.Record(c, new Failed($"ask-questions skill not found at {skill ?? "$SMALL_GRAPH_HOME/skills/ask-questions/SKILL.md"} (set SMALL_GRAPH_HOME to the small-graph checkout)"));
         var attemptDir = Path.Combine(c.JobDir, $"attempt-{c.Attempt}");
-        Directory.CreateDirectory(attemptDir);
+        c.Store.CreateDir(attemptDir);
         // Each attempt keeps its own evidence; the Job directory shows the latest.
-        void Save(string name, string text) { File.WriteAllText(Path.Combine(attemptDir, name), text); File.WriteAllText(Path.Combine(c.JobDir, name), text); }
+        void Save(string name, string text) { c.Store.WriteFile(Path.Combine(attemptDir, name), text); c.Store.WriteFile(Path.Combine(c.JobDir, name), text); }
         var prompt = File.ReadAllText(c.Step.PromptFile ?? throw new InvalidOperationException("agentic Step without prompt file")) + RunContext(c, skill, attemptDir);
         Save("prompt.md", prompt);
         var started = DateTime.UtcNow;
@@ -117,15 +117,15 @@ public sealed class AgenticRunner(string harness) : IRunner
             if (Path.IsPathRooted(rel) || rel.Split('/', '\\').Contains(".."))
                 return new Failed($"needs_answers {field} path must be relative to the Run directory, without '..': {rel}");
             var full = Path.Combine(c.RunDir, rel);
-            if (!File.Exists(full)) return new Failed($"needs_answers {field} file does not exist: {rel}");
-            if (File.GetLastWriteTimeUtc(full) < started) return new Failed($"needs_answers {field} file was not written during this attempt (stale): {rel}");
+            if (!c.Store.FileExists(full)) return new Failed($"needs_answers {field} file does not exist: {rel}");
+            if (c.Store.LastWriteUtc(full) < started) return new Failed($"needs_answers {field} file was not written during this attempt (stale): {rel}");
             paths.Add(rel);
         }
         try
         {
-            var list = QuestionList.Parse(File.ReadAllText(Path.Combine(c.RunDir, paths[0])));
+            var list = QuestionList.Parse(c.Store.ReadFile(Path.Combine(c.RunDir, paths[0])));
             list.Validate();
-            if (c.PreviousQuestions is { } prev) list.CheckCarriedOver(QuestionList.Parse(File.ReadAllText(Path.Combine(c.RunDir, prev))));
+            if (c.PreviousQuestions is { } prev) list.CheckCarriedOver(QuestionList.Parse(c.Store.ReadFile(Path.Combine(c.RunDir, prev))));
         }
         catch (InvalidQuestionsException e) { return new Failed($"{e.Message} ({paths[0]})"); }
         return new AwaitingAnswers(paths[0], paths[1]);
@@ -192,8 +192,7 @@ public sealed class DeterministicRunner : IRunner
         foreach (var (file, path) in reports)
         {
             var copy = Path.Combine(c.JobDir, reports.Length == 1 ? "coverage.cobertura.xml" : Path.Combine("coverage", path));
-            Directory.CreateDirectory(Path.GetDirectoryName(copy) ?? c.JobDir);
-            File.Copy(file.FullName, copy, overwrite: true);
+            c.Store.CopyIn(file.FullName, copy);
         }
 
         double rate;
@@ -252,7 +251,7 @@ public sealed class DeterministicRunner : IRunner
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add(c.Step.Command ?? "");
         var r = await Proc.RunAsync(psi, c.Step.Timeout, ct);
-        File.WriteAllText(Path.Combine(c.JobDir, "command-output.txt"), r.Combined);
+        c.Store.WriteFile(Path.Combine(c.JobDir, "command-output.txt"), r.Combined);
         return (r, r.Status switch
         {
             ProcStatus.NotStarted => new Failed($"could not start /bin/sh: {r.Error}"),

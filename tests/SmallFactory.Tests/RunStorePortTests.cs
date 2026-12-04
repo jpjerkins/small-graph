@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace SmallFactory.Tests;
 
 public class RunStorePortTests
@@ -24,6 +26,16 @@ public class RunStorePortTests
 
         public IReadOnlyList<string> RunIds() => runs.Select(r => r.Id).Order(StringComparer.Ordinal).ToList();
         public IEnumerable<string> JournalLines(string runId) => [];
+        public void CreateDir(string path) => Writes.Add("CreateDir");
+        public void WriteFile(string path, string text) => Writes.Add("WriteFile");
+        public void CopyIn(string sourcePath, string path) => Writes.Add("CopyIn");
+        public bool FileExists(string path) => false;
+        public string ReadFile(string path) => throw new FileNotFoundException(null, path);
+        public byte[] ReadBytes(string path) => throw new FileNotFoundException(null, path);
+        public DateTime LastWriteUtc(string path) => DateTime.MinValue;
+        public XDocument LoadXml(string path) => throw new FileNotFoundException(null, path);
+        public IReadOnlyList<string> Files(string dir, string pattern, bool recursive) => [];
+        public void DeleteDir(string path) => Writes.Add("DeleteDir");
     }
 
     private sealed class RecordingJournal : IJournal
@@ -62,7 +74,7 @@ public class RunStorePortTests
         var jobDir = Directory.CreateDirectory(Path.Combine(env.Root, "job")).FullName;
         var step = new Step("/verify", true, TimeSpan.FromMinutes(5), Path.Combine(env.FlowDir, "actions", "verify.md"), null, null, 0);
         var journal = new RecordingJournal();
-        var ctx = new JobContext(step, "1-verify", jobDir, env.Root, env.Workspace, env.Intent, Path.Combine(jobDir, "changes.md"), journal, new ScriptedGit());
+        var ctx = new JobContext(step, "1-verify", jobDir, env.Root, env.Workspace, env.Intent, Path.Combine(jobDir, "changes.md"), journal, new ScriptedGit(), new FileRunStore(Path.Combine(env.Root, "..")));
 
         await new AgenticRunner(env.Harness).RunAsync(ctx, CancellationToken.None);
 

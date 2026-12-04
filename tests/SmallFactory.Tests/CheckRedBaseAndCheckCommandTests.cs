@@ -7,7 +7,7 @@ internal static class DirectStep
     {
         using var journal = new Journal(Path.Combine(g.Root, "journal.jsonl"));
         var ctx = new JobContext(step, "4-job", g.JobDir, g.RunDir, workspace ?? g.Ws, Path.Combine(g.RunDir, "intent.md"),
-            Path.Combine(g.JobDir, "changes.md"), journal, git ?? new GitCli());
+            Path.Combine(g.JobDir, "changes.md"), journal, git ?? new GitCli(), new FileRunStore(g.Root));
         return await new DeterministicRunner().RunAsync(ctx, ct);
     }
 

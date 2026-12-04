@@ -56,7 +56,7 @@ public sealed partial class FlowEngine
             for (var n = 2; c.Run.Jobs.Any(j => j.Id == jobId); n++) jobId = $"{jobId.Split('~')[0]}~{n}"; // a re-run Step gets its own evidence
         var tag = $"[{(path is null ? "" : path + " ")}{i + 1}/{s.Seq.Count}] {step.Action}";
         var jobDir = Path.Combine(c.JobsDir, jobId);
-        Directory.CreateDirectory(jobDir);
+        c.Store.CreateDir(jobDir);
         // A resumed Job keeps its identity; only the attempt advances.
         var job = continuing ?? new JobRecord
         {
@@ -87,7 +87,7 @@ public sealed partial class FlowEngine
     }
 
     /// <summary>Records what the workspace looked like and which files the Job may change.</summary>
-    private static void CaptureScope(DriveState s, JobRun jr)
+    private void CaptureScope(DriveState s, JobRun jr)
     {
         if (jr.Step.ReadOnly || jr.Step.ConfineTo != null) jr.Before = s.Snapshot.Hashes();
         if (jr.HeldAllowed != null) jr.Allowed = jr.HeldAllowed; // the repair as a whole: same files, same originals
@@ -105,9 +105,9 @@ public sealed partial class FlowEngine
         JobResult result;
         try
         {
-            File.WriteAllText(jr.ChangesPath, s.Snapshot.ChangesNow().ToMarkdown());
+            c.Store.WriteFile(jr.ChangesPath, s.Snapshot.ChangesNow().ToMarkdown());
             var ctx = new JobContext(step, jr.Job.Id, jr.Dir, c.RunDir, step.Action == FlowLoader.MergeToMain ? c.Workspace : s.Current,
-                c.IntentCopy, jr.ChangesPath, c.Journal, git, path is null ? null : s.TriggerEvidence, path is null ? null : s.RedCheck,
+                c.IntentCopy, jr.ChangesPath, c.Journal, git, store, path is null ? null : s.TriggerEvidence, path is null ? null : s.RedCheck,
                 jr.Attempt, jr.PrevQuestions, jr.PrevHandoff);
             result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, c.Ct);
         }
@@ -117,7 +117,7 @@ public sealed partial class FlowEngine
         // Ctrl+C hits the whole process group, so a child can die before Proc sees the token: cancelled means interrupted.
         if (c.Ct.IsCancellationRequested && !result.IsT0) result = new Interrupted();
 
-        if (!result.IsT2 && (Hash(c.IntentPath) != c.IntentHash || Hash(c.IntentCopy) != c.IntentHash))
+        if (!result.IsT2 && (Hash(c.IntentPath) != c.IntentHash || Hash(c.Store.ReadBytes(c.IntentCopy)) != c.IntentHash))
             result = new Failed("Intent modified during Run");
         return result;
     }
@@ -140,11 +140,11 @@ public sealed partial class FlowEngine
             {
                 var afterDir = Path.Combine(jr.Dir, "after");
                 CopyFiles(s.Current, jr.Allowed, afterDir);
-                File.WriteAllText(Path.Combine(jr.Dir, "repair.diff"), await Git.DiffNoIndexAsync(jr.Dir, "before", "after"));
-                Directory.Delete(afterDir, true);
+                store.WriteFile(Path.Combine(jr.Dir, "repair.diff"), await Git.DiffNoIndexAsync(jr.Dir, "before", "after"));
+                store.DeleteDir(afterDir);
             }
         }
-        if (!result.IsT3 && Directory.Exists(jr.BeforeDir)) Directory.Delete(jr.BeforeDir, true); // a waiting repair keeps its originals
+        if (!result.IsT3) store.DeleteDir(jr.BeforeDir); // a waiting repair keeps its originals
         return result;
     }
 
@@ -152,9 +152,9 @@ public sealed partial class FlowEngine
     {
         var jobId = jr.Job.Id;
         var changes = s.Snapshot.ChangesNow();
-        File.WriteAllText(jr.ChangesPath, changes.ToMarkdown());
+        c.Store.WriteFile(jr.ChangesPath, changes.ToMarkdown());
         c.Journal.Write("job.evidence", ("job", jobId),
-            ("files", Directory.EnumerateFiles(jr.Dir).Select(f => $"jobs/{jobId}/{Path.GetFileName(f)}").Order().ToList()));
+            ("files", c.Store.Files(jr.Dir, "*", false).Select(f => $"jobs/{jobId}/{Path.GetFileName(f)}").Order().ToList()));
         c.Journal.Write("workspace.changed", ("job", jobId), ("added", changes.Added), ("modified", changes.Modified), ("deleted", changes.Deleted));
     }
 
