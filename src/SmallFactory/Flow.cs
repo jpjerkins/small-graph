@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
@@ -62,7 +64,9 @@ public static partial class FlowLoader
         var ids = new HashSet<string>();
         var steps = ParseMainSteps(doc.Steps, dir, ids);
         var recovery = ParseRecovery(doc.Recovery, dir, ids, steps);
+        CheckRoutedIds(steps, recovery);
         var policy = ResolvePolicy(doc.Policy, dir, steps, recovery);
+        if (policy != null) CheckPolicy(policy, RoutedMoreThanOnce(steps, recovery));
         return new Flow(doc.Name, path, steps, policy, recovery);
     }
 
@@ -89,7 +93,8 @@ public static partial class FlowLoader
         {
             var at = $"invalid flow: step {i + 1}";
             var st = Parse(docs[i], at, dir, steps);
-            if (!seen.Add(st.Action)) throw new InvalidFlowException($"{at}: duplicate action '{st.Action}'");
+            if (st.Action is MoveToWorktree or MergeToMain or CleanUpWorktree && !seen.Add(st.Action))
+                throw new InvalidFlowException($"{at} ({st.Action}): {st.Action} may appear only once");
             CheckId(st, at, ids);
             steps.Add(st);
         }
@@ -133,4 +138,46 @@ public static partial class FlowLoader
             throw new InvalidFlowException("invalid flow: route_on and recovery need a 'policy' file");
         return null;
     }
+
+    /// <summary>Actions that two or more routed Steps (main and recovery together) use: policy rules must tell those apart by id.</summary>
+    private static HashSet<string> RoutedMoreThanOnce(IReadOnlyList<Step> steps, Dictionary<string, RecoveryPath> recovery) =>
+        steps.Concat(recovery.Values.SelectMany(p => p.Steps)).Where(x => x.RouteOn != null)
+            .GroupBy(x => x.Action).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+
+    private static void CheckRoutedIds(IReadOnlyList<Step> steps, Dictionary<string, RecoveryPath> recovery)
+    {
+        var shared = RoutedMoreThanOnce(steps, recovery);
+        void Check(IReadOnlyList<Step> seq, string at)
+        {
+            for (var i = 0; i < seq.Count; i++)
+                if (seq[i] is { RouteOn: not null, Id: null } x && shared.Contains(x.Action))
+                    throw new InvalidFlowException($"{at}step {i + 1} ({x.Action}): id is required because {x.Action} is routed by more than one step");
+        }
+        Check(steps, "invalid flow: ");
+        foreach (var (name, path) in recovery) Check(path.Steps, $"invalid flow: recovery path '{name}', ");
+    }
+
+    /// <summary>The policy must parse, and a rule naming a shared routed Action must also match on id (text matches only).</summary>
+    private static void CheckPolicy(string policy, HashSet<string> shared)
+    {
+        RulesEngine.Models.Workflow[] workflows;
+        try
+        {
+            workflows = JsonSerializer.Deserialize<RulesEngine.Models.Workflow[]>(File.ReadAllBytes(policy))
+                ?? throw new JsonException("expected a workflow array, found null");
+        }
+        catch (JsonException e) { throw new InvalidFlowException($"invalid flow: policy {policy}: {e.Message}"); }
+
+        foreach (var rule in AllRules(workflows.SelectMany(w => w?.Rules ?? [])))
+        {
+            var expr = rule?.Expression ?? "";
+            if (Regex.IsMatch(expr, @"(?<![\p{L}\p{Nd}_])id\s*==")) continue;
+            if (shared.FirstOrDefault(a => Regex.IsMatch(expr, $@"action\s*==\s*""{Regex.Escape(a)}""")) is { } action)
+                throw new InvalidFlowException($"invalid flow: policy rule '{rule?.RuleName}' names action '{action}', which more than one routed step uses; it must also match on id");
+        }
+    }
+
+    /// <summary>Every rule, including the child rules of composite (And/Or) rules.</summary>
+    private static IEnumerable<RulesEngine.Models.Rule?> AllRules(IEnumerable<RulesEngine.Models.Rule?> rules) =>
+        rules.SelectMany(r => AllRules(r?.Rules ?? []).Prepend(r));
 }

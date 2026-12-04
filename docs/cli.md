@@ -115,13 +115,13 @@ steps:
 
 | Step field | Applies to | Meaning |
 | --- | --- | --- |
-| `action` | all, required | Action name. Unique within the Flow. |
+| `action` | all, required | Action name. May be used by more than one Step, except as noted below. |
 | `timeout_minutes` | all, optional | Positive number. Default 30 (agentic), 15 (`CheckTests`), 5 (`Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree`). |
 | `command` | `CheckTests`, required | Shell command run with `/bin/sh -c` in the workspace. |
 | `coverage_dir` | `CheckTests`, required | Workspace-relative directory searched (recursively) for `*.cobertura.xml`. Deleted before the command runs, so a stale report can never pass. |
 | `min_line_rate` | `CheckTests`, required | 0 to 1. |
 
-Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
+Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` may appear only once in the main steps. Step `id`s are unique across the main steps and recovery paths. When an Action is routed by more than one step (steps with `route_on`, main and recovery counted together), each of those steps needs an `id`. The `policy` file must parse as a RulesEngine workflow array, and a rule that names such an Action (`action == "X"` in its `Expression`) must also match on id (`id ==`). Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
 
 ## Run directory
 

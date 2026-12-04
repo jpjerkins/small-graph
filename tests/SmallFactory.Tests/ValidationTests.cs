@@ -9,7 +9,6 @@ public class ValidationTests
         { "name: x\nsteps:\n  - action: /write-tests\n    bogus: 1\n", "bogus" },
         { "name: x\nsteps:\n  - action: /nope\n", "nope" },
         { "name: x\nsteps:\n  - action: Whatever\n", "Whatever" },
-        { "name: x\nsteps:\n  - action: /write-tests\n  - action: /write-tests\n", "duplicate" },
         { "name: x\nsteps: []\n", "no steps" },
         { "name: x\nsteps:\n  - action: CheckTests\n    coverage_dir: cov\n    min_line_rate: 0.8\n", "command" },
         { "name: x\nsteps:\n  - action: CheckTests\n    command: 'true'\n    min_line_rate: 0.8\n", "coverage_dir" },
