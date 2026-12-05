@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="SmallFactory.Domain" />
+    <Using Include="SmallFactory.Application" />
+    <ProjectReference Include="..\..\src\SmallFactory.Application\SmallFactory.Application.csproj" />
+    <ProjectReference Include="..\..\src\SmallFactory.Domain\SmallFactory.Domain.csproj" />
+    <ProjectReference Include="..\SmallFactory.Tests.Support\SmallFactory.Tests.Support.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -10,7 +10,7 @@ public class CodexReaderTests
     /// <summary>A fake `codex` that answers app-server JSON-RPC lines. It keeps running after EOF, so only a kill ends it.</summary>
     private sealed class Fake : IDisposable
     {
-        public TestEnv Env { get; } = new();
+        public ScriptEnv Env { get; } = new();
         public string Exe { get; }
         private string F(string n) => Path.Combine(Env.Root, n);
         public string Log => F("log"); public string Pid => F("pid"); public string Args => F("args"); public string Key => F("key");
@@ -39,8 +39,8 @@ public class CodexReaderTests
         public async Task AssertKilled()
         {
             var pid = int.Parse(File.ReadAllText(Pid).Trim());
-            for (var i = 0; i < 40 && TestEnv.IsAlive(pid); i++) await Task.Delay(100);
-            Assert.False(TestEnv.IsAlive(pid), "codex process was left running");
+            for (var i = 0; i < 40 && ScriptEnv.IsAlive(pid); i++) await Task.Delay(100);
+            Assert.False(ScriptEnv.IsAlive(pid), "codex process was left running");
         }
 
         public void Dispose() => Env.Dispose();

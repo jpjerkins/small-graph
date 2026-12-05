@@ -1,4 +1,5 @@
 using static SmallFactory.Tests.Capacity.Cap;
+using static SmallFactory.Tests.Capacity.CapChecks;
 
 namespace SmallFactory.Tests.Capacity;
 

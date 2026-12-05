@@ -6,6 +6,10 @@
     <Project Path="src/SmallFactory/SmallFactory.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SmallFactory.Application.Tests/SmallFactory.Application.Tests.csproj" />
+    <Project Path="tests/SmallFactory.Domain.Tests/SmallFactory.Domain.Tests.csproj" />
+    <Project Path="tests/SmallFactory.Infrastructure.Tests/SmallFactory.Infrastructure.Tests.csproj" />
     <Project Path="tests/SmallFactory.Tests/SmallFactory.Tests.csproj" />
+    <Project Path="tests/SmallFactory.Tests.Support/SmallFactory.Tests.Support.csproj" />
   </Folder>
 </Solution>
