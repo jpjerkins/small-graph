@@ -39,7 +39,7 @@ if [ "$(git branch --show-current)" != "$target_branch" ] || ! git diff --cached
     exit 1
 fi
 
-dotnet run --project src/SmallFactory -- run \
+SMALL_GRAPH_HOME="$workspace" dotnet run --project src/SmallFactory -- run \
     --flow samples/recovery/finish-v3.yaml --intent "$intent" \
     --workspace "$worktree" --harness "$harness"
 
