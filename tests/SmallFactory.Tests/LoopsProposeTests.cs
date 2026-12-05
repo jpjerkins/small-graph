@@ -102,7 +102,7 @@ public class LoopsProposeTests
     }
 
     [Fact]
-    public void Usage_DocumentsPropose() => Assert.Contains("loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]", Cli.Usage);
+    public void Usage_DocumentsPropose() => Assert.Contains("loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]", Cli.Usage);
 
     // ---- requirement 2: evidence assembled for the Foreman --------------------------------------------
 

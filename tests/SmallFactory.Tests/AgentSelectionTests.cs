@@ -9,7 +9,7 @@ public partial class AgentSelectionTests
     private const string LoopId = "loop-20261130T010203Z-abcd";
     private const string RunId = "20261130T010203Z-abcd";
     private const string QuestionsRel = "jobs/1-write-tests/attempt-1/questions-1-write-tests-20261205T000000";
-    private const string Flags = "[--agent <claude|opencode>] [--harness <executable>] [--model <model>]";
+    private const string Flags = "[--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]";
     private const string EndOfLaunch = "--end-of-launch--";
 
     private const string Pass = """{"outcome":"pass","summary":"did it"}""";
@@ -315,9 +315,8 @@ public partial class AgentSelectionTests
 
     private static readonly (string[] Options, string Error)[] Invalid =
     [
-        (["--agent", "OpenCode"], "invalid --agent 'OpenCode'; expected 'claude' or 'opencode'"),
-        (["--agent", "Claude"], "invalid --agent 'Claude'; expected 'claude' or 'opencode'"),
-        (["--agent", "codex"], "invalid --agent 'codex'; expected 'claude' or 'opencode'"),
+        (["--agent", "OpenCode"], "invalid --agent 'OpenCode'; expected 'claude', 'codex' or 'opencode'"),
+        (["--agent", "Claude"], "invalid --agent 'Claude'; expected 'claude', 'codex' or 'opencode'"),
         (["--agent"], "option --agent needs a value"),
         (["--agent", ""], "option --agent needs a value"),
         (["--agent", "   "], "option --agent needs a value"),
@@ -326,8 +325,8 @@ public partial class AgentSelectionTests
         (["--agent", "opencode", "--model", ""], "option --model needs a value"),
         (["--model", "   "], "option --model needs a value"),
         (["--model", "--agent", "opencode"], "option --model needs a value"),
-        (["--agent", "claude", "--model", "example/model"], "--model requires --agent opencode"),
-        (["--model", "example/model"], "--model requires --agent opencode"),
+        (["--agent", "claude", "--model", "example/model"], "--model requires --agent opencode or codex"),
+        (["--model", "example/model"], "--model requires --agent opencode or codex"),
     ];
 
     public static TheoryData<string, string[], string> InvalidInvocations()
@@ -373,10 +372,8 @@ public partial class AgentSelectionTests
     }
 
     [Theory]
-    [InlineData("approve", "--model", "example/model", "--model requires --agent opencode")]
-    [InlineData("approve", "--agent", "codex", "invalid --agent 'codex'; expected 'claude' or 'opencode'")]
-    [InlineData("resume", "--model", "example/model", "--model requires --agent opencode")]
-    [InlineData("resume", "--agent", "codex", "invalid --agent 'codex'; expected 'claude' or 'opencode'")]
+    [InlineData("approve", "--model", "example/model", "--model requires --agent opencode or codex")]
+    [InlineData("resume", "--model", "example/model", "--model requires --agent opencode or codex")]
     public async Task InvalidOption_LeavesAnAwaitingRunUnchanged(string command, string option, string value, string error)
     {
         using var s = await Scenario.PrepareAsync(command);
