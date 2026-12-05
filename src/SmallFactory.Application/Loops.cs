@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace SmallFactory;
+namespace SmallFactory.Application;
 
 public sealed record OpenLoop(string Id, string Owner, string Reason, string RunId);
 

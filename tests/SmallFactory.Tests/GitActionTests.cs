@@ -31,11 +31,11 @@ public class GitActionFlowTests
     [Fact]
     public void NamesAreExposed()
     {
-        Assert.Equal("Commit", FlowLoader.Commit);
-        Assert.Equal("Push", FlowLoader.Push);
-        Assert.Equal("MoveToWorktree", FlowLoader.MoveToWorktree);
-        Assert.Equal("MergeToMain", FlowLoader.MergeToMain);
-        Assert.Equal("CleanUpWorktree", FlowLoader.CleanUpWorktree);
+        Assert.Equal("Commit", FlowActions.Commit);
+        Assert.Equal("Push", FlowActions.Push);
+        Assert.Equal("MoveToWorktree", FlowActions.MoveToWorktree);
+        Assert.Equal("MergeToMain", FlowActions.MergeToMain);
+        Assert.Equal("CleanUpWorktree", FlowActions.CleanUpWorktree);
     }
 
     [Theory]

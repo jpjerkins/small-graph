@@ -6,16 +6,6 @@ using System.Xml.Linq;
 
 namespace SmallFactory;
 
-public sealed record JobContext(
-    Step Step, string JobId, string JobDir, string RunDir, string Workspace,
-    string IntentCopy, string ChangesPath, IJournal Journal, IGit Git, IRunStore Store, string? TriggerEvidence = null, RedExpectation? RedCheck = null,
-    int Attempt = 1, string? PreviousQuestions = null, string? PreviousHandoff = null);
-
-public interface IRunner
-{
-    Task<JobResult> RunAsync(JobContext job, CancellationToken ct);
-}
-
 internal static class Evidence
 {
     public static JobResult Record(JobContext c, JobResult r, string details = "")
@@ -162,14 +152,14 @@ public sealed class DeterministicRunner : IRunner
         var step = c.Step;
         switch (step.Action)
         {
-            case FlowLoader.Commit: return await GitActions.CommitAsync(c, ct);
-            case FlowLoader.Push: return await GitActions.PushAsync(c, ct);
-            case FlowLoader.MoveToWorktree: return await WorktreeActions.MoveAsync(c, ct);
-            case FlowLoader.MergeToMain: return await WorktreeActions.MergeAsync(c, ct);
-            case FlowLoader.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
-            case FlowLoader.CheckRed: return await RedCheck.RunAsync(c, ct);
-            case FlowLoader.CheckTestInventory: return await TestInventory.RunAsync(c, ct);
-            case FlowLoader.CheckCommand: return await CheckCommandAsync(c, ct);
+            case FlowActions.Commit: return await GitActions.CommitAsync(c, ct);
+            case FlowActions.Push: return await GitActions.PushAsync(c, ct);
+            case FlowActions.MoveToWorktree: return await WorktreeActions.MoveAsync(c, ct);
+            case FlowActions.MergeToMain: return await WorktreeActions.MergeAsync(c, ct);
+            case FlowActions.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
+            case FlowActions.CheckRed: return await RedCheck.RunAsync(c, ct);
+            case FlowActions.CheckTestInventory: return await TestInventory.RunAsync(c, ct);
+            case FlowActions.CheckCommand: return await CheckCommandAsync(c, ct);
         }
         var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
         if (Directory.Exists(covDir)) Directory.Delete(covDir, true);

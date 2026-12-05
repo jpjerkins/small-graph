@@ -1,4 +1,6 @@
-namespace SmallFactory;
+using SmallFactory.Domain;
+
+namespace SmallFactory.Application;
 
 public sealed partial class FlowEngine
 {
@@ -106,7 +108,7 @@ public sealed partial class FlowEngine
         try
         {
             c.Store.WriteFile(jr.ChangesPath, s.Snapshot.ChangesNow().ToMarkdown());
-            var ctx = new JobContext(step, jr.Job.Id, jr.Dir, c.RunDir, step.Action == FlowLoader.MergeToMain ? c.Workspace : s.Current,
+            var ctx = new JobContext(step, jr.Job.Id, jr.Dir, c.RunDir, step.Action == FlowActions.MergeToMain ? c.Workspace : s.Current,
                 c.IntentCopy, jr.ChangesPath, c.Journal, git, store, path is null ? null : s.TriggerEvidence, path is null ? null : s.RedCheck,
                 jr.Attempt, jr.PrevQuestions, jr.PrevHandoff);
             result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, c.Ct);
@@ -117,7 +119,7 @@ public sealed partial class FlowEngine
         // Ctrl+C hits the whole process group, so a child can die before Proc sees the token: cancelled means interrupted.
         if (c.Ct.IsCancellationRequested && !result.IsT0) result = new Interrupted();
 
-        if (!result.IsT2 && (Hash(c.IntentPath) != c.IntentHash || Hash(c.Store.ReadBytes(c.IntentCopy)) != c.IntentHash))
+        if (!result.IsT2 && (Hash(files.ReadAllBytes(c.IntentPath)) != c.IntentHash || Hash(c.Store.ReadBytes(c.IntentCopy)) != c.IntentHash))
             result = new Failed("Intent modified during Run");
         return result;
     }
@@ -184,14 +186,14 @@ public sealed partial class FlowEngine
         progress.WriteLine($"{jr.Tag} completed: {jr.Job.Outcome} in {end.Took} — {end.Text}");
         if (end.Outcome is { } oc && step.RouteOn?.Contains(oc) == true) return await RouteAsync(c, s, jr, result, oc, end.Why);
         if (end.Outcome != Outcome.Pass) return Finish(c, ExecStatus.Completed, Outcome.Fail, step.Action, end.Text, jr.Job);
-        if (step.Action == FlowLoader.MoveToWorktree)
+        if (step.Action == FlowActions.MoveToWorktree)
         {
-            s.Current = Path.GetFullPath(WorktreeActions.PathFor(c.Workspace, c.Id));
+            s.Current = Path.GetFullPath(WorktreePaths.PathFor(c.Workspace, c.Id));
             c.Run.Worktree = s.Current;
             c.Store.Save(c.Run);
-            s.Snapshot = WorkspaceSnapshot.Take(s.Current, c.Store.RunsDir);
+            s.Snapshot = snapshots.Take(s.Current, c.Store.RunsDir);
         }
-        else if (step.Action == FlowLoader.MergeToMain) { s.Current = c.Workspace; s.Snapshot = s.Original; }
+        else if (step.Action == FlowActions.MergeToMain) { s.Current = c.Workspace; s.Snapshot = s.Original; }
         return null;
     }
 

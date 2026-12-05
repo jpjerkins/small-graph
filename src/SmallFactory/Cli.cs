@@ -50,7 +50,7 @@ public static class Cli
         if (!File.Exists(intent)) { err.WriteLine($"error: intent file not found: {intent}"); return 3; }
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
-        var result = await new FlowEngine(new AgenticRunner(new ClaudeAgent(harness)), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir)).RunAsync(flow, intent, workspace, ct);
+        var result = await Engine(harness, runsDir, @out).RunAsync(flow, intent, workspace, ct);
         return Report(result, @out, err);
     }
 
@@ -59,10 +59,14 @@ public static class Cli
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var harness = opts.GetValueOrDefault("--harness") ?? "claude";
         if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness);
-        var engine = new FlowEngine(new AgenticRunner(new ClaudeAgent(harness)), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir));
+        var engine = Engine(harness, runsDir, @out);
         try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }
+
+    private static FlowEngine Engine(string harness, string runsDir, TextWriter @out) =>
+        new(new AgenticRunner(new ClaudeAgent(harness)), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
+            new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers());
 
     private static int Report(RunResult result, TextWriter @out, TextWriter err)
     {

@@ -1,13 +1,15 @@
 using System.Security.Cryptography;
+using SmallFactory.Domain;
 
-namespace SmallFactory;
+namespace SmallFactory.Application;
 
 public sealed class ApprovalRefusedException(string message, int code) : Exception(message) { public int Code { get; } = code; }
 
 public sealed record RunResult(string RunId, ExecStatus Status, Outcome? Outcome, string? FailedAt, string? Reason);
 
 /// <summary>Runs a Flow's Steps sequentially: one Job per Step; only a pass advances.</summary>
-public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, TextWriter progress, IGit git, IRunStore store)
+public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, TextWriter progress, IGit git, IRunStore store,
+    IFlowLoader flows, IRecoveryRouter routing, IWorkspaceSnapshots snapshots, IFileReader files, IAnswerCheck answers)
 {
     public static string FormatDuration(TimeSpan d) =>
         d.TotalHours >= 1 ? $"{(int)d.TotalHours}h{d.Minutes:00}m{d.Seconds:00}s"
@@ -17,13 +19,12 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
 
     private static string Now() => DateTimeOffset.UtcNow.ToString("o");
     private static string Lower(object e) => e.ToString()?.ToLowerInvariant() ?? "";
-    private static string Hash(string file) => Hash(File.ReadAllBytes(file));
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     public async Task<RunResult> RunAsync(Flow flow, string intentPath, string workspace, CancellationToken ct)
     {
         var id = $"{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}-{RandomNumberGenerator.GetHexString(4, lowercase: true)}";
-        var intentHash = Hash(intentPath);
+        var intentHash = Hash(files.ReadAllBytes(intentPath));
         var run = new RunRecord
         {
             Id = id, Flow = flow.Path, Workspace = workspace, Started = Now(),
@@ -33,7 +34,7 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
         using var journal = store.OpenJournal(id);
         journal.Write("run.started", ("run", id), ("flow", flow.Path), ("intent_sha256", intentHash), ("workspace", workspace));
         progress.WriteLine($"Run {id} started → {store.RunDir(id)}");
-        return await DriveAsync(run, flow.Steps, 0, workspace, journal, ct, routing: flow);
+        return await DriveAsync(run, flow.Steps, 0, workspace, journal, ct, routingFlow: flow);
     }
 
     /// <summary>Continues a Run paused at AwaitApproval, after checking the reviewed candidate is unchanged.</summary>
@@ -103,52 +104,30 @@ public sealed partial class FlowEngine(IRunner agentic, IRunner deterministic, T
 
     private void CheckAnswered(string runId, string qPath, AwaitingRecord w)
     {
-        QuestionList list;
-        try { list = QuestionList.Parse(store.ReadFile(Path.Combine(store.RunDir(runId), qPath))); }
+        string? blocking;
+        try { blocking = answers.FirstIncompleteBlocking(store.ReadFile(Path.Combine(store.RunDir(runId), qPath))); }
         catch (InvalidQuestionsException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 1); }
-        if (list.FirstIncompleteBlocking() is { } qid)
+        if (blocking is { } qid)
             throw new ApprovalRefusedException($"cannot resume {runId}: blocking question {qid} has no complete answer", 1);
-        if (Digest(WorkspaceSnapshot.Take(w.Current, store.RunsDir).Hashes()) != w.Digest)
+        if (Digest(snapshots.Take(w.Current, store.RunsDir).Hashes()) != w.Digest)
             throw new ApprovalRefusedException($"cannot resume {runId}: candidate changed since handoff", 1);
     }
 
-    private static Flow LoadResumeFlow(string runId, string flowPath, AwaitingRecord w)
+    private Flow LoadResumeFlow(string runId, string flowPath, AwaitingRecord w)
     {
         Flow flow;
-        try { flow = FlowLoader.Load(flowPath); }
+        try { flow = flows.Load(flowPath); }
         catch (InvalidFlowException e) { throw new ApprovalRefusedException($"cannot resume {runId}: {e.Message}", 3); }
         if (w.Path is { } p && flow.Recovery?.ContainsKey(p) != true)
             throw new ApprovalRefusedException($"cannot resume {runId}: flow no longer declares recovery path '{p}'", 3);
         return flow;
     }
 
-    private sealed record Decision(string? Rule, string? Path, string? Problem);
-
-    /// <summary>Asks the RulesEngine policy which recovery path (a rule's SuccessEvent) applies; exactly one rule must match.</summary>
-    private static async Task<(Decision, string Revision)> EvaluateAsync(string policyFile, Step step, Outcome outcome, string? reason)
+    private void CopyFiles(string root, IEnumerable<string> names, string dest)
     {
-        var bytes = File.ReadAllBytes(policyFile);
-        var revision = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var workflows = System.Text.Json.JsonSerializer.Deserialize<RulesEngine.Models.Workflow[]>(bytes)
-            ?? throw new InvalidOperationException($"policy {policyFile} is empty");
-        var results = await new RulesEngine.RulesEngine(workflows).ExecuteAllRulesAsync("recovery",
-            new RulesEngine.Models.RuleParameter("action", step.Action), new RulesEngine.Models.RuleParameter("id", step.Id ?? ""),
-            new RulesEngine.Models.RuleParameter("outcome", Lower(outcome)), new RulesEngine.Models.RuleParameter("reason", reason ?? ""));
-        var hits = results.Where(x => x.IsSuccess).ToList();
-        var d = hits.Count switch
+        foreach (var f in names)
         {
-            0 => new Decision(null, null, "policy selected no recovery path"),
-            1 => new Decision(hits[0].Rule.RuleName, hits[0].Rule.SuccessEvent, null),
-            _ => new Decision(null, null, $"policy selected conflicting recovery paths ({string.Join(", ", hits.Select(h => h.Rule.RuleName))})"),
-        };
-        return (d, revision);
-    }
-
-    private void CopyFiles(string root, IEnumerable<string> files, string dest)
-    {
-        foreach (var f in files)
-        {
-            if (!File.Exists(Path.Combine(root, f))) continue;
+            if (!files.Exists(Path.Combine(root, f))) continue;
             store.CopyIn(Path.Combine(root, f), Path.Combine(dest, f));
         }
         store.CreateDir(dest);

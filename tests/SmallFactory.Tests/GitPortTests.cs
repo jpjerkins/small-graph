@@ -35,7 +35,7 @@ public class GitPortTests
         {
             Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + path);
             var e = await Assert.ThrowsAsync<ApprovalRefusedException>(() =>
-                new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir)).ApproveAsync("r1", CancellationToken.None));
+                new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir), new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers()).ApproveAsync("r1", CancellationToken.None));
             Assert.StartsWith("candidate changed since review: worktree is at bbb, reviewed aaa", e.Message);
         }
         finally { Environment.SetEnvironmentVariable("PATH", path); }
