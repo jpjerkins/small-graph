@@ -46,50 +46,35 @@ public sealed class AgenticRunner(IAgent agent) : IRunner
         if (reply.Metadata.Count > 0) c.Journal.Write("harness.result", [("job", c.JobId), .. reply.Metadata.Select(m => (m.Key, (object?)m.Value))]);
 
         var result = reply.Result.Match<JobResult>(
-            answered => Interpret(answered.Output, reply.Stdout, c, started),
+            answered => Interpret(answered.Output, c, started),
             notStarted => new Failed($"harness not found or not executable: {notStarted.Executable} ({notStarted.Error})"),
             _ => new Interrupted(),
             _ => new Failed($"timed out after {c.Step.Timeout.TotalMinutes:0.##} min"),
             exited => new Failed($"harness exited with exit code {exited.ExitCode}: {Evidence.Tail(reply.Stderr)}"),
             invalid => new Failed($"harness output is invalid JSON: {invalid.Message}"),
             error => new Failed($"harness reported an error (subtype {error.Subtype}): {Evidence.Tail(error.Result)}"),
-            none => InvalidOutput(none.Subtype));
+            none => new Failed($"harness result has missing or invalid structured_output (subtype {none.Subtype})"));
         return Evidence.Record(c, result);
     }
 
-    private static JobResult Interpret(JsonElement so, string stdout, JobContext c, DateTime started)
+    private static JobResult Interpret(JsonElement so, JobContext c, DateTime started)
     {
-        if (so.ValueKind == JsonValueKind.Object
-            && so.TryGetProperty("outcome", out var o) && o.ValueKind == JsonValueKind.String
-            && so.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
-            && o.GetString() is "pass" or "fail" or "needs_answers")
-        {
-            if (o.GetString() == "needs_answers") return AwaitAnswers(so, c, started);
-            RedExpectation? redCheck = null;
-            if (so.TryGetProperty("red_check", out var red))
-            {
-                var name = ReadString(red, "test_name");
-                var expected = ReadString(red, "expected_failure");
-                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(expected))
-                    return new Failed("red_check requires a nonblank test_name and expected_failure");
-                redCheck = new RedExpectation(name, expected);
-            }
-            return new Completed(o.GetString() == "pass" ? Outcome.Pass : Outcome.Fail, s.GetString() ?? "", ReadString(so, "reason"), redCheck);
-        }
-        return InvalidOutput(Subtype(stdout));
-    }
+        if (so.ValueKind != JsonValueKind.Object) return new Failed("agent answer is not a JSON object");
+        if (ReadString(so, "outcome") is not { } outcome) return new Failed("agent answer is missing a string outcome");
+        if (outcome is not ("pass" or "fail" or "needs_answers")) return new Failed($"agent answer has invalid outcome '{outcome}'");
+        if (ReadString(so, "summary") is not { } summary) return new Failed("agent answer is missing a string summary");
 
-    private static Failed InvalidOutput(string subtype) => new($"harness result has missing or invalid structured_output (subtype {subtype})");
-
-    /// <summary><see cref="AgentAnswered"/> carries no subtype, but the invalid-output message names it, so it is read back from the reply's stdout.</summary>
-    private static string Subtype(string stdout)
-    {
-        try
+        if (outcome == "needs_answers") return AwaitAnswers(so, c, started);
+        RedExpectation? redCheck = null;
+        if (so.TryGetProperty("red_check", out var red))
         {
-            using var d = JsonDocument.Parse(stdout);
-            return d.RootElement.ValueKind == JsonValueKind.Object && d.RootElement.TryGetProperty("subtype", out var st) ? st.ToString() : "unknown";
+            var name = ReadString(red, "test_name");
+            var expected = ReadString(red, "expected_failure");
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(expected))
+                return new Failed("red_check requires a nonblank test_name and expected_failure");
+            redCheck = new RedExpectation(name, expected);
         }
-        catch (JsonException) { return "unknown"; }
+        return new Completed(outcome == "pass" ? Outcome.Pass : Outcome.Fail, summary, ReadString(so, "reason"), redCheck);
     }
 
     /// <summary>The Runner, not the schema, decides whether a needs_answers result is acceptable.</summary>

@@ -128,8 +128,8 @@ public class RunTests
     [Theory]
     [InlineData("""{"type":"result","subtype":"error_max_turns","is_error":true,"result":"boom"}""", "error_max_turns")]
     [InlineData("""{"is_error":false,"result":"no structured"}""", "structured_output")]
-    [InlineData("""{"is_error":false,"structured_output":{"outcome":"maybe","summary":"x"}}""", "structured_output")]
-    [InlineData("""{"is_error":false,"structured_output":{"outcome":"pass"}}""", "structured_output")]
+    [InlineData("""{"is_error":false,"structured_output":{"outcome":"maybe","summary":"x"}}""", "agent answer has invalid outcome 'maybe'")]
+    [InlineData("""{"is_error":false,"structured_output":{"outcome":"pass"}}""", "agent answer is missing a string summary")]
     [InlineData("""garbage not json""", "invalid JSON")]
     public async Task HarnessOutputProblems_AreRunnerFailures(string output, string reasonPart)
     {
