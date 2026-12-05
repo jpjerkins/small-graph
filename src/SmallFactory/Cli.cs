@@ -55,7 +55,7 @@ public static class Cli
 
         using var http = AgentHttp();
         var result = await Engine(Agent(opts, http), runsDir, @out).RunAsync(flow, intent, workspace, ct);
-        return Report(result, @out, err);
+        return Report(result, runsDir, @out, err);
     }
 
     private static async Task<int> ApproveAsync(string runId, Dictionary<string, string> opts, TextWriter @out, TextWriter err, CancellationToken ct, bool resume)
@@ -63,7 +63,7 @@ public static class Cli
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         using var http = AgentHttp();
         var engine = Engine(Agent(opts, http), runsDir, @out);
-        try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), @out, err); }
+        try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), runsDir, @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }
 
@@ -93,7 +93,7 @@ public static class Cli
         new(new AgenticRunner(agent), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
             new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers());
 
-    private static int Report(RunResult result, TextWriter @out, TextWriter err)
+    private static int Report(RunResult result, string runsDir, TextWriter @out, TextWriter err)
     {
         var id = result.RunId;
         switch (result.Status)
@@ -102,15 +102,29 @@ public static class Cli
             case ExecStatus.Completed when result.Outcome == Outcome.Pass:
                 @out.WriteLine($"Run {id} completed: pass"); return 0;
             case ExecStatus.Completed:
-                @out.WriteLine($"Run {id} ended: fail at {result.FailedAt} — {result.Reason}"); return 1;
+                @out.WriteLine($"Run {id} ended: fail at {result.FailedAt} — {result.Reason}");
+                LoopGuidance(id, runsDir, @out);
+                return 1;
             case ExecStatus.Interrupted:
                 @out.WriteLine($"Run {id} interrupted"); return 130;
             default:
                 @out.WriteLine($"Run {id} failed: Runner failure at {result.FailedAt} — {result.Reason}");
                 err.WriteLine($"error: Runner failure at {result.FailedAt}: {result.Reason}");
+                LoopGuidance(id, runsDir, @out);
                 return 2;
         }
     }
+
+    private static void LoopGuidance(string runId, string runsDir, TextWriter @out)
+    {
+        var loopId = Loops.IdFor(runId);
+        @out.WriteLine($"Open Loop {loopId}. Propose a next step with:\n  small-graph loops propose {loopId}{RunsDirOption(runsDir)}");
+    }
+
+    /// <summary>The ` --runs-dir` argument a printed command needs, shell-quoted; empty for the default.</summary>
+    internal static string RunsDirOption(string runsDir) =>
+        Path.TrimEndingDirectorySeparator(runsDir) == Path.GetFullPath(Path.Combine(".small-graph", "runs"))
+            ? "" : $" --runs-dir '{runsDir.Replace("'", "'\\''")}'";
 
     private static async Task<int> LoopsCommand(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
     {

@@ -14,9 +14,10 @@ public sealed class TestEnv : IDisposable
     public string Root => _scripts.Root;
     public string Workspace => Path.Combine(Root, "ws");
     public string FlowDir => Path.Combine(Root, "flow");
-    public string RunsDir => Path.Combine(Root, "runs");
+    private string? _runsDir, _flowFile;
+    public string RunsDir { get => _runsDir ?? Path.Combine(Root, "runs"); set => _runsDir = value; }
     public string Intent => Path.Combine(Root, "intent.md");
-    public string FlowFile => Path.Combine(FlowDir, "flow.yaml");
+    public string FlowFile { get => _flowFile ?? Path.Combine(FlowDir, "flow.yaml"); set => _flowFile = value; }
     public string Harness { get; set; }
     private readonly string? _oldHome = Environment.GetEnvironmentVariable("SMALL_GRAPH_HOME");
 

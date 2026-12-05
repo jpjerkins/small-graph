@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using YamlDotNet.Core;
 
 namespace SmallFactory;
 
@@ -22,7 +23,7 @@ public static class Propose
 
         var reply = await agent.AskAsync(new AgentRequest(prompt, Schema, new NoTools(), TimeSpan.FromMinutes(5)), ct);
         return reply.Result.Match(
-            answered => Report(loop, runDir, answered.Output, @out, err),
+            answered => Report(store, loop, answered.Output, @out, err),
             notStarted => Error(err, $"error: harness not found or not executable: {notStarted.Executable} ({notStarted.Error})"),
             _ => Error(err, "error: interrupted", 130),
             _ => Error(err, "error: harness timed out after 5 min"),
@@ -38,7 +39,7 @@ public static class Propose
         return code;
     }
 
-    private static int Report(OpenLoop loop, string runDir, JsonElement so, TextWriter @out, TextWriter err)
+    private static int Report(IRunStore store, OpenLoop loop, JsonElement so, TextWriter @out, TextWriter err)
     {
         string? Field(string k) => so.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
 
@@ -53,7 +54,7 @@ public static class Propose
         if (refs.Count == 0) { err.WriteLine("error: proposal cites no evidence references; rerun the command"); return 2; }
 
         var sb = new StringBuilder();
-        sb.AppendLine($"Proposal for {loop.Id} (Run {Path.GetFileName(runDir)})");
+        sb.AppendLine($"Proposal for {loop.Id} (Run {loop.RunId})");
         sb.AppendLine($"Recipient: {recipient}");
         sb.AppendLine($"What happened: {Field("what_happened")}");
         sb.AppendLine($"Question / next action: {Field("question")}");
@@ -62,7 +63,55 @@ public static class Propose
         sb.AppendLine("Evidence:");
         foreach (var x in refs) sb.AppendLine($"  - {x}");
         @out.Write(sb.ToString());
+        AppendRecovery(store, loop, @out, err);
         return 0;
+    }
+
+    /// <summary>The operator's recipe for a v4 Run stopped on a baseline test with an implementation candidate preserved; otherwise nothing.</summary>
+    private static void AppendRecovery(IRunStore store, OpenLoop loop, TextWriter @out, TextWriter err)
+    {
+        if (!store.Exists(loop.RunId)) return;
+        RunRecord? run;
+        try { run = store.Load(loop.RunId); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or YamlException)
+        {
+            err.WriteLine($"warning: no recovery instructions; cannot read the Run record: {e.Message}");
+            return;
+        }
+        if (run?.Jobs?.LastOrDefault() is not { Action: "/diagnose-test-failure", Reason: "baseline_test_defect" }
+            || Path.GetFileName(run.Flow) != "code-change-v4.yaml"
+            || !run.Jobs.Any(j => j is { Action: "/pass-tests-v2", Status: "completed" })
+            || run.Worktree is not { } worktree || !Directory.Exists(worktree))
+            return;
+
+        @out.WriteLine($"""
+
+            If you authorize this
+            The original Run {loop.RunId} has ended. As the operator, you give the repair authority in the session making the edit.
+            That authority is limited to repairing the baseline test identified in the proposal above.
+            Preserved worktree: {worktree}
+            """);
+
+        // finish-v3.sh finds the Run, its Intent and its worktree only under the checkout that holds the launcher.
+        // ponytail: paths compare textually, so a symlinked spelling of the same directory omits the command; resolve links if that bites.
+        var launcher = Path.Combine("samples", "recovery", "finish-v3.sh");
+        if (Path.TrimEndingDirectorySeparator(store.RunsDir) != Path.Combine(run.Workspace, ".small-graph", "runs")
+            || worktree != WorktreePaths.PathFor(run.Workspace, loop.RunId)
+            || !File.Exists(Path.Combine(run.Workspace, launcher)))
+            return;
+
+        @out.WriteLine($"""
+
+            Next, once you confirm the candidate is otherwise ready and the authorized repair is applied, finish it.
+            Run this from {run.Workspace} (on its default branch, with nothing staged):
+              sh {launcher} {loop.RunId}
+            It runs the tests and coverage gate and verifies; on success it commits, merges, pushes and cleans up.
+
+            After successful publication, close the original loop:
+              small-graph loops close {loop.Id} --disposition '<resolution>' --evidence '<finish-run-id>'{Cli.RunsDirOption(store.RunsDir)}
+            <finish-run-id> is the new finish Run's ID, not the originating Run {loop.RunId}.
+            The disposition records the repair and how it resolved the loop.
+            """);
     }
 
     private static string BuildPrompt(IRunStore store, OpenLoop loop)
