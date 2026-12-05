@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="SmallFactory.Domain" />
+    <Using Include="SmallFactory.Application" />
+    <ProjectReference Include="..\..\src\SmallFactory.Application\SmallFactory.Application.csproj" />
+    <ProjectReference Include="..\..\src\SmallFactory.Domain\SmallFactory.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

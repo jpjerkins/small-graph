@@ -79,7 +79,7 @@ public class CliTests
     {
         using var env = new TestEnv();
         var reset = DateTimeOffset.UtcNow.AddDays(3).ToUnixTimeSeconds();
-        var line = ClaudeReaderTests.Both.Replace("1796281200", reset.ToString());
+        var line = $$"""{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.12,"resetsAt":1795917000},"seven_day":{"utilization":0.1,"resetsAt":{{reset}}""" + "}}}}";
         env.Script("claude", $"echo '{line}'");
         using var _ = new EnvVar("PATH", env.Root + ":" + Environment.GetEnvironmentVariable("PATH"));
         using var d = new CapDir(Example());

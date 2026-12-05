@@ -17,6 +17,7 @@
     <Using Include="SmallFactory.Application" />
     <Using Include="SmallFactory.Infrastructure" />
     <ProjectReference Include="..\..\src\SmallFactory\SmallFactory.csproj" />
+    <ProjectReference Include="..\SmallFactory.Tests.Support\SmallFactory.Tests.Support.csproj" />
   </ItemGroup>
 
 </Project>

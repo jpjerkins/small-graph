@@ -3,7 +3,7 @@ namespace SmallFactory.Tests.Capacity;
 using Reader = Func<DateTimeOffset, Task<Reading>>;
 
 /// <summary>Shared helpers: example policy, a temp policy folder, fixed readers.</summary>
-internal static class Cap
+public static class Cap
 {
     public static readonly TimeZoneInfo Chicago = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
 
@@ -36,42 +36,28 @@ internal static class Cap
 
     public static AgentCapacity[] Readers(Reader claude, Reader codex, Reader openrouter) =>
         [Subscription("claude", claude), Subscription("codex", codex), Api("openrouter", openrouter)];
-
-    public static Task<(IReadOnlyList<string> Lines, int ExitCode)> Check(
-        string dir, DateTimeOffset now, TimeZoneInfo zone, IReadOnlyList<AgentCapacity> sources) =>
-        CapacityCheck.RunAsync(System.IO.Path.Combine(dir, "policy.md"), now, zone, sources, new FileTokenBudgetPolicyLoader());
-
-    public static async Task<(IReadOnlyList<string> Lines, int ExitCode)> Run(
-        string? policyMd, DateTimeOffset now, Reader claude, Reader? codex = null, Reader? openrouter = null, TimeZoneInfo? zone = null)
-    {
-        using var d = new CapDir(policyMd);
-        return await Check(d.Path, now, zone ?? Chicago, Readers(claude, codex ?? Ok(now), openrouter ?? Money(now)));
-    }
-
-    public static async Task<string> ClaudeLine(string policyMd, DateTimeOffset now, Reading r) =>
-        (await Run(policyMd, now, Fixed(r))).Lines[0];
 }
 
-internal sealed class FakeSubscription(string name, Reader read) : ISubscriptionCapacity
+public sealed class FakeSubscription(string name, Reader read) : ISubscriptionCapacity
 {
     public string Name => name;
     public async Task<Usage> ReadAsync(DateTimeOffset now) => (Usage)await read(now);
 }
 
-internal sealed class FakeApi(string name, Reader read) : IApiCapacity
+public sealed class FakeApi(string name, Reader read) : IApiCapacity
 {
     public string Name => name;
     public async Task<Balance> ReadAsync(DateTimeOffset now) => (Balance)await read(now);
 }
 
-internal sealed class CapDir : IDisposable
+public sealed class CapDir : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("cap-test-").FullName;
     public CapDir(string? policyMd) { if (policyMd is not null) File.WriteAllText(System.IO.Path.Combine(Path, "policy.md"), policyMd); }
     public void Dispose() { try { Directory.Delete(Path, true); } catch (IOException) { } }
 }
 
-internal sealed class EnvVar : IDisposable
+public sealed class EnvVar : IDisposable
 {
     private readonly string _name; private readonly string? _old;
     public EnvVar(string name, string? value) { _name = name; _old = Environment.GetEnvironmentVariable(name); Environment.SetEnvironmentVariable(name, value); }

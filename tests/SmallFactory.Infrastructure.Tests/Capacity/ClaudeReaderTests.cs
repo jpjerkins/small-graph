@@ -10,7 +10,7 @@ public class ClaudeReaderTests
     /// <summary>A fake `claude` that records how it was run, then runs <paramref name="body"/>.</summary>
     internal sealed class Fake : IDisposable
     {
-        public TestEnv Env { get; } = new();
+        public ScriptEnv Env { get; } = new();
         public string Exe { get; }
         private string F(string n) => Path.Combine(Env.Root, n);
         public string Args => F("args"); public string Cwd => F("cwd"); public string Listing => F("listing");
@@ -136,8 +136,8 @@ public class ClaudeReaderTests
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
         Assert.NotEmpty(e.Message);
         var pid = int.Parse(File.ReadAllText(f.Child).Trim());
-        for (var i = 0; i < 40 && TestEnv.IsAlive(pid); i++) await Task.Delay(100);
-        Assert.False(TestEnv.IsAlive(pid), "child of claude was left running");
+        for (var i = 0; i < 40 && ScriptEnv.IsAlive(pid); i++) await Task.Delay(100);
+        Assert.False(ScriptEnv.IsAlive(pid), "child of claude was left running");
     }
 
     [Fact]

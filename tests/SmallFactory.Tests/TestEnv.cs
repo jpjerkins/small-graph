@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using SmallFactory;
 using YamlDotNet.Serialization;
 
@@ -11,7 +10,8 @@ public sealed class TestEnv : IDisposable
 {
     public const string Success = """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"sess-1","total_cost_usd":0.21,"result":"ok","structured_output":{"outcome":"pass","summary":"did it"}}""";
 
-    public string Root { get; } = Directory.CreateTempSubdirectory("sf-test-").FullName;
+    private readonly ScriptEnv _scripts = new();
+    public string Root => _scripts.Root;
     public string Workspace => Path.Combine(Root, "ws");
     public string FlowDir => Path.Combine(Root, "flow");
     public string RunsDir => Path.Combine(Root, "runs");
@@ -42,13 +42,7 @@ public sealed class TestEnv : IDisposable
         WriteFlow(StandardFlow(0.80));
     }
 
-    public string Script(string name, string body)
-    {
-        var p = Path.Combine(Root, name);
-        File.WriteAllText(p, "#!/bin/sh\n" + body + "\n");
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(p, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return p;
-    }
+    public string Script(string name, string body) => _scripts.Script(name, body);
 
     /// <summary>Writes a file named after the job's step into the workspace, then prints <paramref name="json"/>.</summary>
     public static string HarnessBody(string json) =>
@@ -99,14 +93,11 @@ public sealed class TestEnv : IDisposable
 
     public List<string> Events() => Journal().Select(j => j.GetProperty("event").GetString()!).ToList();
 
-    public static bool IsAlive(int pid)
-    {
-        try { return !Process.GetProcessById(pid).HasExited; } catch (ArgumentException) { return false; }
-    }
+    public static bool IsAlive(int pid) => ScriptEnv.IsAlive(pid);
 
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("SMALL_GRAPH_HOME", _oldHome);
-        try { Directory.Delete(Root, true); } catch (IOException) { }
+        _scripts.Dispose();
     }
 }

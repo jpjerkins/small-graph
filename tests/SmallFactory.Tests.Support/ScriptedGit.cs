@@ -1,7 +1,7 @@
 namespace SmallFactory.Tests;
 
 /// <summary>An <see cref="IGit"/> that records every call and answers from a script; no git process runs.</summary>
-internal sealed class ScriptedGit(Func<string[], ProcResult?>? script = null) : IGit
+public sealed class ScriptedGit(Func<string[], ProcResult?>? script = null) : IGit
 {
     public sealed record Call(string Dir, string[] Args, TimeSpan Timeout, CancellationToken Ct)
     {
