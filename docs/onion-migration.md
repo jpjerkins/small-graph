@@ -5,13 +5,15 @@ Moves small-graph to an onion architecture, one slice at a time. Each slice is o
 ## Goals and decisions
 
 - **Why:** SOLID, mainly dependency inversion and single responsibility, delivered by the layering rather than a separate pass.
-- **Next goal after onion:** an agent-plugin architecture for coding-agent support. A plugin touches both the agentic runner (`AgenticRunner`, hardwired to `claude -p`) and the capacity check (`Capacity/Readers.cs`, `CapacityCheck.Subs`). No new agents get added until the migration is done.
+- **Next goal after onion:** support multiple coding agents through `IAgent` and their capacity sources. `ClaudeAgent` is the current adapter for agentic Jobs and Foreman proposals.
 - **Layers are separate projects**, so the compiler enforces dependency direction: `SmallFactory.Domain`, `SmallFactory.Application` and `SmallFactory.Infrastructure`, each in its own namespace.
 - **A port (interface) only where there's a second implementation.** A test fake counts.
 - **Design preferences:** verbs as a concrete class over a thin port, so one fake covers everything. One exception type mapped at the Job boundary, rather than a union per call. `OneOf` unions for closed result sets such as `MergeResult`.
 - **Source-scan and type-location tests** in `ArchitectureTests.cs` are migration scaffolding. Slice 6a adds the Flow that Slice 6b uses to remove them. Slice 6b keeps the assembly-reference guards.
 
 ## Slices
+
+All numbered slices are complete on `main`.
 
 | # | Slice | Flow | Status |
 |---|---|---|---|
@@ -23,22 +25,24 @@ Moves small-graph to an onion architecture, one slice at a time. Each slice is o
 | 2b | Git commands: a `GitCommands` verb class over `IGit`, `GitException`, a `MergeResult` union, and one failure rule for every git call | code-change-v4 | **Done**, `9b37aaa` (`git-commands.md`). Finished by hand after CheckRed hit a Flow gap. The Intent's "approve with a deleted worktree" example is wrong: real output is `could not start git: …` |
 | 3a | Run-store port: `IRunStore`, `IJournal` and the `RunRecord` classes in Application; `FileRunStore` and `Journal` in Infrastructure. `FlowEngine`, `Loops` and `Propose` go through the store, and `JobContext` carries `IJournal` | reorganize-v4 | **Done**, `a6e890e` (`run-store-port.md`) |
 | 3b | Run-store evidence files: nine path-based file methods on `IRunStore` (including `LoadXml`), `JobContext` gains `IRunStore Store`, and every run-dir file call in `src/SmallFactory` goes through the store | reorganize-v4 | **Done**, `aed695e` (`run-store-evidence.md`) |
-| 4a | Agent ask port: `IAgent.AskAsync(AgentRequest)` returning an `AgentReply` whose `AgentResult` is a OneOf of answered or failure cases. `AgentMode` is `EditWorkspace(dir)` or `NoTools`. `ClaudeAgent` in Infrastructure owns the `claude -p` argv and output parsing. `AgenticRunner(IAgent)` and `Propose.RunAsync(…, IAgent, …)` (method injection) keep every message. Adapters are compiled in, not runtime-loaded | reorganize-v4 | Intent agreed (`agent-ask-port.md`) |
-| 4b | Agent capacity: `IAgent` gains `Name` and `Capacity`, which returns the capacity source it draws from as an `AgentCapacity : OneOfBase<IApiCapacity, ISubscriptionCapacity>` (no enum). Sources are shared instances, so Pi and OpenCode can both draw on one OpenRouter source. `CapacityCheck` reads the registered sources, deduplicated, instead of `Subs`. Codex and OpenRouter stay standalone sources until they have agent adapters. Open: how `Policy` stops hardcoding `Subs`/`PercentSubs` while its TOML sections are named per source | reorganize-v4 | todo |
-| 5a | `FlowEngine` moves to Application, with ports for the dependencies it has in the CLI or Infrastructure: flow loading (`IFlowLoader`), recovery routing (`IRecoveryRouter`, with RulesEngine as the Infrastructure adapter), workspace snapshots, the intent and policy file reads, and answer checking. `IRunner`, `JobContext`, `Loops` and `WorktreeActions.PathFor` move with it, and the `FlowLoader` action-name constants move to Domain | reorganize-v4 | todo |
-| 5b | Tests split into a test project per layer (Domain, Application, Infrastructure) plus a shared `SmallFactory.Tests.Support` for `TestEnv` and `ScriptedGit`. End-to-end CLI tests stay in `SmallFactory.Tests`. Start only after 5a has merged, because `FlowEngine` tests move with it | reorganize-v4 | todo |
-| 6a | Add `cleanup-v4`, its `/cleanup` action and its recovery policy for Intent-authorized deletions | config-change-v1 | todo |
-| 6b | Remove the source-scan and type-location tests from the four `ArchitectureTests.cs` files and preserve the assembly-reference guards. Start after 6a is on `main` so this Run can load `cleanup-v4` | cleanup-v4 | todo |
+| 4a | Agent ask port: `IAgent.AskAsync(AgentRequest)` returns an `AgentReply` whose `AgentResult` is a OneOf of answered or failure cases. `AgentMode` is `EditWorkspace(dir)` or `NoTools`. The CLI wires the compiled-in `ClaudeAgent` into the agentic runner and Foreman proposal command | reorganize-v4 | **Done**, `4b59cab` (`agent-ask-port.md`) |
+| 4b | Agent capacity: `IAgent` exposes `Name` and `Capacity`. `CapacityCheck` deduplicates registered sources by name, and `TokenBudgetPolicy` keys limits by source name. Codex and OpenRouter capacity sources are registered independently | reorganize-v4 | **Done**, `eaf0c64` (`agent-capacity.md`) |
+| 5a | `FlowEngine` moved to Application with ports for Flow loading, recovery routing, snapshots, file reads, and answer checking. `IRunner`, `JobContext`, `Loops`, and worktree path calculation moved with it. Action names moved to Domain | reorganize-v4 | **Done**, `7b5e308` (`flow-engine-to-application.md`) |
+| 5b | Tests split into a project per layer, with common fixtures in `SmallFactory.Tests.Support`. End-to-end CLI tests stayed in `SmallFactory.Tests` | reorganize-v4 | **Done**, `4d14037` (`test-projects-per-layer.md`) |
+| 6a | Added `cleanup-v4`, its `/cleanup` action, and its recovery policy for Intent-authorized deletions | config-change-v1 | **Done**, `eddc18d` (`add-cleanup-v4.md`) |
+| 6b | Removed source-scan and type-location tests from the four `ArchitectureTests.cs` files and preserved the assembly-reference guards | cleanup-v4 | **Done**, `562707a` (`remove-onion-migration-scaffolding-r2.md`) |
 | later | Rename the `JobResult` case `Failed` to `Errored`, so it can't be confused with `Outcome.Fail`. Keep the serialized `"failed"` and `ExecStatus.Failed` until the status-union Intent | reorganize-v4 | parked |
 | later | `RunRecord` status as a union | — | parked |
 
-## Slice 4 starting points
+## Remaining architecture gaps
 
-- `AgenticRunner` in `src/SmallFactory/Runners.cs` is hardwired to `claude -p`: its arguments, JSON schema and output parsing.
-- `src/SmallFactory/Capacity/Readers.cs` has `ClaudeReader`, `CodexReader` and `OpenRouterReader`. `Cli.cs` (around line 129) wires them up in a dictionary keyed by agent name.
-- Agent names are also hardcoded in `CapacityCheck.Subs`, `Policy.Subs` and `Policy.PercentSubs`.
-- After slice 3, `JobContext` carries `IGit`, `IJournal` and `IRunStore`, so an agent adapter can write its evidence through the store without touching `System.IO`.
-- Open question: compiled-in adapters (recommended) or runtime-loaded assemblies. Settle it with the `grilling` skill before drafting. Expect a size split, as slices 2 and 3 had.
+| Revisit when | Gap |
+|---|---|
+| Adding the first non-Claude agent | `AgenticRunner` still reads Claude's `subtype` from raw harness stdout when the structured answer is invalid. [Runners.cs](../src/SmallFactory/Runners.cs) |
+| Adding a dispatcher or API host | The CLI executable owns the deterministic Jobs and Foreman proposal rules. Application formats operator progress in `FlowEngine` and returns CLI-oriented text and exit codes from `CapacityCheck`. [Runners.cs](../src/SmallFactory/Runners.cs) · [Propose.cs](../src/SmallFactory/Propose.cs) · [FlowEngine.cs](../src/SmallFactory.Application/FlowEngine.cs) · [CapacityCheck.cs](../src/SmallFactory.Application/CapacityCheck.cs) |
+| Changing Run storage | `IRunStore` exposes absolute paths, raw Journal lines, and XML loading. `Loops` reads the Journal's JSON format directly, and `FileRunStore` serializes Application's `RunRecord` directly as YAML. [IRunStore.cs](../src/SmallFactory.Application/IRunStore.cs) · [Loops.cs](../src/SmallFactory.Application/Loops.cs) · [FileRunStore.cs](../src/SmallFactory.Infrastructure/FileRunStore.cs) |
+| Adding another source for Flows or handoffs | The YAML adapters enforce workflow rules such as requiring an earlier worktree Step before a merge and preserving recorded answers across attempts. [Flow.Steps.cs](../src/SmallFactory.Infrastructure/Flow.Steps.cs) · [Questions.cs](../src/SmallFactory.Infrastructure/Questions.cs) |
+| Revisiting disposable worktree cleanup | `GitCommands` uses the Git port for commands and calls `Directory.Delete` directly when Git cannot remove a disposable worktree. [GitCommands.cs](../src/SmallFactory.Application/GitCommands.cs) |
 
 ## Picking a Flow
 
