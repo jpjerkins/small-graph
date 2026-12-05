@@ -8,6 +8,8 @@ public class AgentPortTests
     private sealed class RecordingAgent(AgentResult result) : IAgent
     {
         public List<AgentRequest> Requests { get; } = [];
+        public string Name => "recording";
+        public AgentCapacity Capacity => throw new NotSupportedException();
 
         public Task<AgentReply> AskAsync(AgentRequest request, CancellationToken ct)
         {

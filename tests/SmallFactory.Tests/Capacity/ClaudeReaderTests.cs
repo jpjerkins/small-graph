@@ -1,5 +1,3 @@
-using SmallFactory.Capacity;
-
 namespace SmallFactory.Tests.Capacity;
 
 public class ClaudeReaderTests
@@ -34,7 +32,7 @@ public class ClaudeReaderTests
         public void Dispose() => Env.Dispose();
     }
 
-    private static Task<Reading> Read(Fake f, TimeSpan? timeout = null) => ClaudeReader.ReadAsync(f.Exe, Now, timeout ?? Ten);
+    private static Task<Usage> Read(Fake f, TimeSpan? timeout = null) => new ClaudeReader(f.Exe, timeout ?? Ten).ReadAsync(Now);
 
     [Fact]
     public async Task ReadsBothWindowsAsPercentAndTakenIsNow()
@@ -117,7 +115,7 @@ public class ClaudeReaderTests
     [Fact]
     public async Task CannotStartIsUnreadable()
     {
-        var e = await Assert.ThrowsAsync<UnreadableException>(() => ClaudeReader.ReadAsync("/no/such/claude-xyz", Now, Ten));
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => new ClaudeReader("/no/such/claude-xyz", Ten).ReadAsync(Now));
         Assert.Contains("claude-xyz", e.Message);
     }
 
@@ -134,7 +132,7 @@ public class ClaudeReaderTests
     {
         using var f = new Fake("sleep 60 &\necho $! > \"$(dirname \"$0\")/child\"\nwait");
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var e = await Assert.ThrowsAsync<UnreadableException>(() => ClaudeReader.ReadAsync(f.Exe, Now, TimeSpan.FromSeconds(1)));
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => new ClaudeReader(f.Exe, TimeSpan.FromSeconds(1)).ReadAsync(Now));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
         Assert.NotEmpty(e.Message);
         var pid = int.Parse(File.ReadAllText(f.Child).Trim());

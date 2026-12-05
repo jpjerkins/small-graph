@@ -27,6 +27,10 @@ public class ArchitectureTests
     [InlineData(typeof(Reading))]
     [InlineData(typeof(Usage))]
     [InlineData(typeof(Balance))]
+    [InlineData(typeof(TokenBudgetPolicy))]
+    [InlineData(typeof(Reserve))]
+    [InlineData(typeof(Vacation))]
+    [InlineData(typeof(Override))]
     public void Type_lives_in_the_domain(Type type)
     {
         Assert.Equal("SmallFactory.Domain", type.Assembly.GetName().Name);
@@ -43,7 +47,11 @@ public class ArchitectureTests
     [Fact]
     public void Infrastructure_references_only_the_bcl_oneof_the_domain_and_the_application() =>
         Assert.All(typeof(GitCli).Assembly.GetReferencedAssemblies(),
-            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet", a.FullName));
+            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet" or "Tomlyn", a.FullName));
+
+    [Fact]
+    public void Cli_does_not_reference_tomlyn() =>
+        Assert.DoesNotContain(typeof(Cli).Assembly.GetReferencedAssemblies(), a => a.Name == "Tomlyn");
 
     [Theory]
     [InlineData(typeof(IGit), "SmallFactory.Application")]
@@ -68,6 +76,18 @@ public class ArchitectureTests
     [InlineData(typeof(AgentReply), "SmallFactory.Application")]
     [InlineData(typeof(AgentResult), "SmallFactory.Application")]
     [InlineData(typeof(ClaudeAgent), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(ICapacitySource), "SmallFactory.Application")]
+    [InlineData(typeof(IApiCapacity), "SmallFactory.Application")]
+    [InlineData(typeof(ISubscriptionCapacity), "SmallFactory.Application")]
+    [InlineData(typeof(AgentCapacity), "SmallFactory.Application")]
+    [InlineData(typeof(CapacityCheck), "SmallFactory.Application")]
+    [InlineData(typeof(ITokenBudgetPolicyLoader), "SmallFactory.Application")]
+    [InlineData(typeof(TokenBudgetPolicyException), "SmallFactory.Application")]
+    [InlineData(typeof(FileTokenBudgetPolicyLoader), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(ClaudeReader), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(CodexReader), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(OpenRouterReader), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(UnreadableException), "SmallFactory.Infrastructure")]
     public void Type_lives_in_its_layer(Type type, string layer)
     {
         Assert.Equal(layer, type.Assembly.GetName().Name);

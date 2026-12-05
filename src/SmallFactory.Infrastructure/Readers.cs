@@ -1,17 +1,21 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using SmallFactory.Application;
+using SmallFactory.Domain;
 
-namespace SmallFactory.Capacity;
+namespace SmallFactory.Infrastructure;
 
-public static class ClaudeReader
+public sealed class ClaudeReader(string executable, TimeSpan timeout) : ISubscriptionCapacity
 {
-    public static async Task<Reading> ReadAsync(string claudeExecutable, DateTimeOffset now, TimeSpan timeout)
+    public string Name => "claude";
+
+    public async Task<Usage> ReadAsync(DateTimeOffset now)
     {
         var dir = Directory.CreateTempSubdirectory("capacity-claude-");
         try
         {
-            var psi = new ProcessStartInfo(claudeExecutable) { WorkingDirectory = dir.FullName };
+            var psi = new ProcessStartInfo(executable) { WorkingDirectory = dir.FullName };
             foreach (var a in new[] { "-p", "Reply with: ok", "--model", "haiku", "--output-format", "stream-json", "--verbose",
                 "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "" })
                 psi.ArgumentList.Add(a);
@@ -19,7 +23,7 @@ public static class ClaudeReader
             var r = await Proc.RunAsync(psi, timeout, CancellationToken.None);
             switch (r.Status)
             {
-                case ProcStatus.NotStarted: throw new UnreadableException($"cannot start {claudeExecutable}: {r.Error}");
+                case ProcStatus.NotStarted: throw new UnreadableException($"cannot start {executable}: {r.Error}");
                 case ProcStatus.TimedOut: throw new UnreadableException($"claude did not exit within {timeout.TotalSeconds:0} s");
             }
             if (r.ExitCode != 0) throw new UnreadableException($"claude exited with code {r.ExitCode}");
@@ -50,15 +54,17 @@ public static class ClaudeReader
     }
 }
 
-public static class CodexReader
+public sealed class CodexReader(string executable, TimeSpan timeout) : ISubscriptionCapacity
 {
-    public static async Task<Reading> ReadAsync(string codexExecutable, DateTimeOffset now, TimeSpan timeout)
+    public string Name => "codex";
+
+    public async Task<Usage> ReadAsync(DateTimeOffset now)
     {
-        var psi = new ProcessStartInfo(codexExecutable, "app-server") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var psi = new ProcessStartInfo(executable, "app-server") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         psi.Environment.Remove("OPENROUTER_API_KEY");
         Process proc;
         try { proc = Process.Start(psi)!; }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { throw new UnreadableException($"cannot start {codexExecutable}: {e.Message}"); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { throw new UnreadableException($"cannot start {executable}: {e.Message}"); }
         using var _ = proc;
         using var cts = new CancellationTokenSource(timeout);
         try
@@ -99,9 +105,11 @@ public static class CodexReader
     }
 }
 
-public static class OpenRouterReader
+public sealed class OpenRouterReader(HttpClient http, string? apiKey) : IApiCapacity
 {
-    public static async Task<Reading> ReadAsync(HttpClient http, string? apiKey, DateTimeOffset now)
+    public string Name => "openrouter";
+
+    public async Task<Balance> ReadAsync(DateTimeOffset now)
     {
         if (string.IsNullOrEmpty(apiKey)) throw new UnreadableException("OPENROUTER_API_KEY is not set");
         using var req = new HttpRequestMessage(HttpMethod.Get, "https://openrouter.ai/api/v1/credits");

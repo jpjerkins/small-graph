@@ -10,6 +10,12 @@ public sealed class ClaudeAgent(string executable) : IAgent
     // Resolved up front: an EditWorkspace request runs with cwd = workspace.
     private readonly string _path = executable.Contains(Path.DirectorySeparatorChar) ? Path.GetFullPath(executable) : executable;
 
+    private AgentCapacity? _capacity;
+
+    public string Name => "claude";
+
+    public AgentCapacity Capacity => _capacity ??= AgentCapacity.FromSubscription(new ClaudeReader(_path, TimeSpan.FromSeconds(30)));
+
     public async Task<AgentReply> AskAsync(AgentRequest request, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(_path);
