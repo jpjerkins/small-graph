@@ -3,17 +3,21 @@ namespace SmallFactory;
 public static class Cli
 {
     public const string Usage = """
-        Usage: small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--harness <claude-executable>]
+        Usage: small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
 
         Usage: small-graph capacity-check [--dir <dir>]   (dir defaults to $SMALL_GRAPH_HOME/capacity)
 
         Usage: small-graph loops list [--runs-dir <dir>]
-               small-graph loops propose <loop-id> [--runs-dir <dir>] [--harness <claude-executable>]
+               small-graph loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
                small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
 
-        Usage: small-graph approve <run-id> [--runs-dir <dir>] [--harness <claude-executable>]
+        Usage: small-graph approve <run-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
 
-        Usage: small-graph resume <run-id> [--runs-dir <dir>] [--harness <claude-executable>]
+        Usage: small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
+
+        Claude is the default agent. The default executable is `claude` or `opencode`, matching the agent; --harness overrides only
+        the executable. --model is OpenCode-only. Agent options are not persisted: repeat your OpenCode flags on approve or resume
+        to reuse them.
 
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
@@ -29,10 +33,11 @@ public static class Cli
         if (args.Length == 0 || (args[0] != "run" && !approve)) return Usage3(err, args.Length == 0 ? "missing command" : $"unknown command '{args[0]}'");
         for (var i = approve ? 2 : 1; i < args.Length; i += 2)
         {
-            if (args[i] is not ("--flow" or "--intent" or "--workspace" or "--runs-dir" or "--harness")) return Usage3(err, $"unknown option '{args[i]}'");
-            if (i + 1 >= args.Length) return Usage3(err, $"option {args[i]} needs a value");
+            if (args[i] is not ("--flow" or "--intent" or "--workspace" or "--runs-dir" or "--harness" or "--agent" or "--model")) return Usage3(err, $"unknown option '{args[i]}'");
+            if (LacksValue(args, i)) return Usage3(err, $"option {args[i]} needs a value");
             opts[args[i]] = args[i + 1];
         }
+        if (AgentProblem(opts) is { } problem) return Usage3(err, problem);
         if (approve) return await ApproveAsync(args[1], opts, @out, err, ct, args[0] == "resume");
         foreach (var required in new[] { "--flow", "--intent", "--workspace" })
             if (!opts.ContainsKey(required)) return Usage3(err, $"missing required option {required}");
@@ -41,8 +46,6 @@ public static class Cli
         var intent = Path.GetFullPath(opts["--intent"]);
         var workspace = Path.GetFullPath(opts["--workspace"]);
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
-        var harness = opts.GetValueOrDefault("--harness") ?? "claude";
-        if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness); // the agent runs with cwd = workspace
 
         Flow flow;
         try { flow = FlowLoader.Load(flowPath); }
@@ -50,22 +53,44 @@ public static class Cli
         if (!File.Exists(intent)) { err.WriteLine($"error: intent file not found: {intent}"); return 3; }
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
-        var result = await Engine(harness, runsDir, @out).RunAsync(flow, intent, workspace, ct);
+        using var http = AgentHttp();
+        var result = await Engine(Agent(opts, http), runsDir, @out).RunAsync(flow, intent, workspace, ct);
         return Report(result, @out, err);
     }
 
     private static async Task<int> ApproveAsync(string runId, Dictionary<string, string> opts, TextWriter @out, TextWriter err, CancellationToken ct, bool resume)
     {
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
-        var harness = opts.GetValueOrDefault("--harness") ?? "claude";
-        if (harness.Contains(Path.DirectorySeparatorChar)) harness = Path.GetFullPath(harness);
-        var engine = Engine(harness, runsDir, @out);
+        using var http = AgentHttp();
+        var engine = Engine(Agent(opts, http), runsDir, @out);
         try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }
 
-    private static FlowEngine Engine(string harness, string runsDir, TextWriter @out) =>
-        new(new AgenticRunner(new ClaudeAgent(harness)), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
+    private static bool LacksValue(string[] args, int i) =>
+        i + 1 >= args.Length || (args[i] is "--agent" or "--model" && (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--")));
+
+    private static string? AgentProblem(Dictionary<string, string> opts)
+    {
+        var agent = opts.GetValueOrDefault("--agent") ?? "claude";
+        if (agent is not ("claude" or "opencode")) return $"invalid --agent '{agent}'; expected 'claude' or 'opencode'";
+        return agent == "claude" && opts.ContainsKey("--model") ? "--model requires --agent opencode" : null;
+    }
+
+    private static HttpClient AgentHttp() => new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    private static IAgent Agent(Dictionary<string, string> opts, HttpClient http)
+    {
+        var agent = opts.GetValueOrDefault("--agent") ?? "claude";
+        var executable = opts.GetValueOrDefault("--harness") ?? agent;
+        if (executable.Contains(Path.DirectorySeparatorChar)) executable = Path.GetFullPath(executable); // the agent runs with cwd = workspace
+        return agent == "claude"
+            ? new ClaudeAgent(executable)
+            : new OpenCodeAgent(executable, AgentCapacity.FromApi(new OpenRouterReader(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))), opts.GetValueOrDefault("--model"));
+    }
+
+    private static FlowEngine Engine(IAgent agent, string runsDir, TextWriter @out) =>
+        new(new AgenticRunner(agent), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
             new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers());
 
     private static int Report(RunResult result, TextWriter @out, TextWriter err)
@@ -97,14 +122,19 @@ public static class Cli
         var opts = new Dictionary<string, string>();
         for (var i = start; i < args.Length; i += 2)
         {
-            if (args[i] is not ("--runs-dir" or "--disposition" or "--evidence" or "--harness")
-                || (args[i] is "--disposition" or "--evidence" && !close) || (args[i] == "--harness" && !propose)) return Usage3(err, $"unknown option '{args[i]}'");
-            if (i + 1 >= args.Length) return Usage3(err, $"option {args[i]} needs a value");
+            if (args[i] is not ("--runs-dir" or "--disposition" or "--evidence" or "--harness" or "--agent" or "--model")
+                || (args[i] is "--disposition" or "--evidence" && !close) || (args[i] is "--harness" or "--agent" or "--model" && !propose)) return Usage3(err, $"unknown option '{args[i]}'");
+            if (LacksValue(args, i)) return Usage3(err, $"option {args[i]} needs a value");
             opts[args[i]] = args[i + 1];
         }
+        if (AgentProblem(opts) is { } problem) return Usage3(err, problem);
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var store = new FileRunStore(runsDir);
-        if (propose) return await Propose.RunAsync(store, args[2], new ClaudeAgent(opts.GetValueOrDefault("--harness") ?? "claude"), @out, err, ct);
+        if (propose)
+        {
+            using var http = AgentHttp();
+            return await Propose.RunAsync(store, args[2], Agent(opts, http), @out, err, ct);
+        }
         if (!close)
         {
             foreach (var l in Loops.Outstanding(store)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason.ReplaceLineEndings(" ")}");
@@ -120,6 +150,8 @@ public static class Cli
 
     private static async Task<int> CapacityAsync(string[] args, TextWriter @out, TextWriter err)
     {
+        for (var i = 1; i < args.Length; i += 2)
+            if (args[i] is "--agent" or "--model") return Usage3(err, $"unknown option '{args[i]}'");
         if (args.Length > 3 || (args.Length > 1 && args[1] != "--dir")) return Usage3(err, $"unknown option '{args[1]}'");
         if (args.Length == 2) return Usage3(err, "option --dir needs a value");
         if (args.Length == 3 && args[1] != "--dir") return Usage3(err, $"unknown option '{args[1]}'");
