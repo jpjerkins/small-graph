@@ -1,5 +1,3 @@
-using SmallFactory.Capacity;
-
 namespace SmallFactory.Tests.Capacity;
 
 using Reader = Func<DateTimeOffset, Task<Reading>>;
@@ -33,18 +31,37 @@ internal static class Cap
     public static Reader Ok(DateTimeOffset now) => Fixed(Use(now, 1, 1));
     public static Reader Money(DateTimeOffset now, double d = 24.25) => Fixed(new Balance(d, now));
 
-    public static Dictionary<string, Reader> Readers(Reader claude, Reader codex, Reader openrouter) =>
-        new() { ["claude"] = claude, ["codex"] = codex, ["openrouter"] = openrouter };
+    public static AgentCapacity Subscription(string name, Reader read) => AgentCapacity.FromSubscription(new FakeSubscription(name, read));
+    public static AgentCapacity Api(string name, Reader read) => AgentCapacity.FromApi(new FakeApi(name, read));
+
+    public static AgentCapacity[] Readers(Reader claude, Reader codex, Reader openrouter) =>
+        [Subscription("claude", claude), Subscription("codex", codex), Api("openrouter", openrouter)];
+
+    public static Task<(IReadOnlyList<string> Lines, int ExitCode)> Check(
+        string dir, DateTimeOffset now, TimeZoneInfo zone, IReadOnlyList<AgentCapacity> sources) =>
+        CapacityCheck.RunAsync(System.IO.Path.Combine(dir, "policy.md"), now, zone, sources, new FileTokenBudgetPolicyLoader());
 
     public static async Task<(IReadOnlyList<string> Lines, int ExitCode)> Run(
         string? policyMd, DateTimeOffset now, Reader claude, Reader? codex = null, Reader? openrouter = null, TimeZoneInfo? zone = null)
     {
         using var d = new CapDir(policyMd);
-        return await CapacityCheck.RunAsync(d.Path, now, zone ?? Chicago, Readers(claude, codex ?? Ok(now), openrouter ?? Money(now)));
+        return await Check(d.Path, now, zone ?? Chicago, Readers(claude, codex ?? Ok(now), openrouter ?? Money(now)));
     }
 
     public static async Task<string> ClaudeLine(string policyMd, DateTimeOffset now, Reading r) =>
         (await Run(policyMd, now, Fixed(r))).Lines[0];
+}
+
+internal sealed class FakeSubscription(string name, Reader read) : ISubscriptionCapacity
+{
+    public string Name => name;
+    public async Task<Usage> ReadAsync(DateTimeOffset now) => (Usage)await read(now);
+}
+
+internal sealed class FakeApi(string name, Reader read) : IApiCapacity
+{
+    public string Name => name;
+    public async Task<Balance> ReadAsync(DateTimeOffset now) => (Balance)await read(now);
 }
 
 internal sealed class CapDir : IDisposable

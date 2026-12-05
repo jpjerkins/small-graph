@@ -6,6 +6,11 @@ namespace SmallFactory.Application;
 /// <summary>Asks a coding agent one question and returns its structured answer.</summary>
 public interface IAgent
 {
+    string Name { get; }
+
+    /// <summary>The capacity source this agent draws from.</summary>
+    AgentCapacity Capacity { get; }
+
     Task<AgentReply> AskAsync(AgentRequest request, CancellationToken ct);
 }
 

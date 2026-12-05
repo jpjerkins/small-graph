@@ -1,4 +1,3 @@
-using SmallFactory.Capacity;
 using static SmallFactory.Tests.Capacity.Cap;
 
 namespace SmallFactory.Tests.Capacity;
@@ -245,7 +244,7 @@ public class DecisionTests
         var root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "SmallFactory.slnx"))) root = Path.GetDirectoryName(root)!;
         var now = At(11, 2, 18);
-        var (lines, _) = await CapacityCheck.RunAsync(Path.Combine(root, "capacity"), now, Chicago,
+        var (lines, _) = await Check(Path.Combine(root, "capacity"), now, Chicago,
             Readers(Fixed(Use(now, 35, 50)), Fixed(Use(now, 10, 50)), Money(now, 24.25)));
         Assert.Equal("OK claude 7d 50% of 68% allowed (floor 32%); 5h 35% of 40% in window margin=5pp", lines[0]);
         Assert.Equal("OK codex 7d 50% of 84% allowed (floor 16%); 5h 10% of 60% in window margin=34pp", lines[1]);

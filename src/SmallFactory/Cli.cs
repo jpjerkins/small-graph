@@ -1,5 +1,3 @@
-using SmallFactory.Capacity;
-
 namespace SmallFactory;
 
 public static class Cli
@@ -124,13 +122,13 @@ public static class Cli
         var dir = args.Length == 3 ? args[2] : Environment.GetEnvironmentVariable("SMALL_GRAPH_HOME") is { Length: > 0 } home ? Path.Combine(home, "capacity") : null;
         if (dir is null) return Usage3(err, "no --dir and SMALL_GRAPH_HOME is not set");
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        var readers = new Dictionary<string, Func<DateTimeOffset, Task<Reading>>>
-        {
-            ["claude"] = n => ClaudeReader.ReadAsync("claude", n, TimeSpan.FromSeconds(30)),
-            ["codex"] = n => CodexReader.ReadAsync("codex", n, TimeSpan.FromSeconds(30)),
-            ["openrouter"] = n => OpenRouterReader.ReadAsync(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"), n),
-        };
-        var (lines, code) = await CapacityCheck.RunAsync(dir, DateTimeOffset.Now, TimeZoneInfo.Local, readers);
+        AgentCapacity[] sources =
+        [
+            new ClaudeAgent("claude").Capacity,
+            AgentCapacity.FromSubscription(new CodexReader("codex", TimeSpan.FromSeconds(30))),
+            AgentCapacity.FromApi(new OpenRouterReader(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))),
+        ];
+        var (lines, code) = await CapacityCheck.RunAsync(Path.Combine(dir, "policy.md"), DateTimeOffset.Now, TimeZoneInfo.Local, sources, new FileTokenBudgetPolicyLoader());
         foreach (var l in lines) @out.WriteLine(l);
         return code;
     }

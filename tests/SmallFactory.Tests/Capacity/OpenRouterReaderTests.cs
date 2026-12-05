@@ -1,5 +1,4 @@
 using System.Net;
-using SmallFactory.Capacity;
 
 namespace SmallFactory.Tests.Capacity;
 
@@ -24,7 +23,7 @@ public class OpenRouterReaderTests
     public async Task ReadsBalanceAsCreditsMinusUsage()
     {
         var stub = new Stub(_ => Json("""{"data":{"total_credits":50.5,"total_usage":26.25}}"""));
-        var r = await OpenRouterReader.ReadAsync(new HttpClient(stub), "sk-secret", Now);
+        var r = await new OpenRouterReader(new HttpClient(stub), "sk-secret").ReadAsync(Now);
         Assert.Equal(new Balance(24.25, Now), r);
         var req = Assert.Single(stub.Requests);
         Assert.Equal(HttpMethod.Get, req.Method);
@@ -38,7 +37,7 @@ public class OpenRouterReaderTests
     public async Task MissingKeyIsUnreadableAndSendsNothing(string? key)
     {
         var stub = new Stub(_ => Json("{}"));
-        var e = await Assert.ThrowsAsync<UnreadableException>(() => OpenRouterReader.ReadAsync(new HttpClient(stub), key, Now));
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => new OpenRouterReader(new HttpClient(stub), key).ReadAsync(Now));
         Assert.Equal("OPENROUTER_API_KEY is not set", e.Message);
         Assert.Empty(stub.Requests);
     }
@@ -47,7 +46,7 @@ public class OpenRouterReaderTests
     public async Task ErrorStatusIsUnreadableAndNeverShowsTheKey()
     {
         var stub = new Stub(_ => Json("bad key sk-secret", HttpStatusCode.Unauthorized));
-        var e = await Assert.ThrowsAsync<UnreadableException>(() => OpenRouterReader.ReadAsync(new HttpClient(stub), "sk-secret", Now));
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => new OpenRouterReader(new HttpClient(stub), "sk-secret").ReadAsync(Now));
         Assert.DoesNotContain("sk-secret", e.Message);
     }
 
@@ -59,7 +58,7 @@ public class OpenRouterReaderTests
     public async Task UnexpectedShapeIsUnreadable(string body)
     {
         var stub = new Stub(_ => Json(body));
-        var e = await Assert.ThrowsAsync<UnreadableException>(() => OpenRouterReader.ReadAsync(new HttpClient(stub), "sk-secret", Now));
+        var e = await Assert.ThrowsAsync<UnreadableException>(() => new OpenRouterReader(new HttpClient(stub), "sk-secret").ReadAsync(Now));
         Assert.DoesNotContain("sk-secret", e.Message);
     }
 }

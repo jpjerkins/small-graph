@@ -1,5 +1,4 @@
 using System.Text.Json;
-using SmallFactory.Capacity;
 
 namespace SmallFactory.Tests.Capacity;
 
@@ -53,7 +52,7 @@ public class CodexReaderTests
     public async Task ReadsFiveHourAndSevenDayWindowsAndKillsTheProcess()
     {
         using var fake = new Fake(Reply(Good));
-        var r = await CodexReader.ReadAsync(fake.Exe, Now, TimeSpan.FromSeconds(10));
+        var r = await new CodexReader(fake.Exe, TimeSpan.FromSeconds(10)).ReadAsync(Now);
         Assert.Equal(new Usage(12, 34.5, DateTimeOffset.FromUnixTimeSeconds(1793900000), Now), r);
         await fake.AssertKilled();
     }
@@ -62,7 +61,7 @@ public class CodexReaderTests
     public async Task SpeaksOnlyTheExpectedProtocol()
     {
         using var fake = new Fake(Reply(Good));
-        await CodexReader.ReadAsync(fake.Exe, Now, TimeSpan.FromSeconds(10));
+        await new CodexReader(fake.Exe, TimeSpan.FromSeconds(10)).ReadAsync(Now);
         Assert.Equal("app-server", File.ReadAllText(fake.Args).Trim());
         Assert.Equal(["initialize", "initialized", "account/rateLimits/read"], fake.Methods());
         var init = fake.Sent(0);
@@ -79,7 +78,7 @@ public class CodexReaderTests
     {
         using var _ = new EnvVar("OPENROUTER_API_KEY", "sk-secret");
         using var fake = new Fake(Reply(Good));
-        await CodexReader.ReadAsync(fake.Exe, Now, TimeSpan.FromSeconds(10));
+        await new CodexReader(fake.Exe, TimeSpan.FromSeconds(10)).ReadAsync(Now);
         Assert.Equal("unset", File.ReadAllText(fake.Key).Trim());
     }
 
@@ -93,7 +92,7 @@ public class CodexReaderTests
     public async Task BadReplyIsUnreadableAndProcessKilled(string reply)
     {
         using var fake = new Fake(Reply(reply));
-        await Assert.ThrowsAsync<UnreadableException>(() => CodexReader.ReadAsync(fake.Exe, Now, TimeSpan.FromSeconds(10)));
+        await Assert.ThrowsAsync<UnreadableException>(() => new CodexReader(fake.Exe, TimeSpan.FromSeconds(10)).ReadAsync(Now));
         await fake.AssertKilled();
     }
 
@@ -102,7 +101,7 @@ public class CodexReaderTests
     {
         using var fake = new Fake("sleep 30");
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await Assert.ThrowsAsync<UnreadableException>(() => CodexReader.ReadAsync(fake.Exe, Now, TimeSpan.FromSeconds(1)));
+        await Assert.ThrowsAsync<UnreadableException>(() => new CodexReader(fake.Exe, TimeSpan.FromSeconds(1)).ReadAsync(Now));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10));
         await fake.AssertKilled();
     }

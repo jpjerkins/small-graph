@@ -1,4 +1,3 @@
-using SmallFactory.Capacity;
 using static SmallFactory.Tests.Capacity.Cap;
 
 namespace SmallFactory.Tests.Capacity;
@@ -48,7 +47,7 @@ public class PolicyTests
         using var d = new CapDir(md);
         var calls = 0;
         Func<DateTimeOffset, Task<Reading>> r = n => { calls++; return Task.FromResult<Reading>(Use(n, 1, 1)); };
-        var (lines, code) = await CapacityCheck.RunAsync(d.Path, At(11, 2, 10), Chicago, Readers(r, r, r));
+        var (lines, code) = await Check(d.Path, At(11, 2, 10), Chicago, Readers(r, r, r));
         Assert.Equal(0, calls);
         Assert.Equal(1, code);
         Assert.Equal(new[] { "claude", "codex", "openrouter" }.Select(s => $"HOLD {s} policy unusable: {d.Path}/policy.md: {why} margin=n/a"), lines);
@@ -60,7 +59,7 @@ public class PolicyTests
         using var d = new CapDir(null);
         var calls = 0;
         Func<DateTimeOffset, Task<Reading>> r = n => { calls++; return Task.FromResult<Reading>(Use(n, 1, 1)); };
-        var (lines, code) = await CapacityCheck.RunAsync(d.Path, At(11, 2, 10), Chicago, Readers(r, r, r));
+        var (lines, code) = await Check(d.Path, At(11, 2, 10), Chicago, Readers(r, r, r));
         Assert.Equal(0, calls);
         Assert.Equal(1, code);
         Assert.Equal(3, lines.Count);
