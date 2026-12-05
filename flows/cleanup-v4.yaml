@@ -1,0 +1,29 @@
+name: cleanup-v4
+policy: cleanup-v4.policy.json
+# Intent-authorized deletions of dead code and tests. There is no CheckTestInventory
+# gate, because tests may disappear; /verify-v2 judges each deletion against the Intent.
+steps:
+  - action: MoveToWorktree
+  - action: /cleanup
+    id: cleanup
+  - action: CheckTests
+    id: check-tests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
+    min_line_rate: 0.80
+    route_on: [fail]
+  - action: /verify-v2
+    id: verify
+    route_on: [fail]
+  - action: Commit
+  - action: AwaitApproval
+    only_after_recovery: true
+  - action: MergeToMain
+  - action: Push
+  - action: CleanUpWorktree
+recovery:
+  retry-cleanup:
+    max_attempts: 1
+    steps:
+      - action: /cleanup
+    return_to: check-tests

@@ -9,7 +9,7 @@ Moves small-graph to an onion architecture, one slice at a time. Each slice is o
 - **Layers are separate projects**, so the compiler enforces dependency direction: `SmallFactory.Domain`, `SmallFactory.Application` and `SmallFactory.Infrastructure`, each in its own namespace.
 - **A port (interface) only where there's a second implementation.** A test fake counts.
 - **Design preferences:** verbs as a concrete class over a thin port, so one fake covers everything. One exception type mapped at the Job boundary, rather than a union per call. `OneOf` unions for closed result sets such as `MergeResult`.
-- **Source-scan tests** in `ArchitectureTests.cs` are migration scaffolding. Slice 6 removes them.
+- **Source-scan and type-location tests** in `ArchitectureTests.cs` are migration scaffolding. Slice 6a adds the Flow that Slice 6b uses to remove them. Slice 6b keeps the assembly-reference guards.
 
 ## Slices
 
@@ -27,9 +27,10 @@ Moves small-graph to an onion architecture, one slice at a time. Each slice is o
 | 4b | Agent capacity: `IAgent` gains `Name` and `Capacity`, which returns the capacity source it draws from as an `AgentCapacity : OneOfBase<IApiCapacity, ISubscriptionCapacity>` (no enum). Sources are shared instances, so Pi and OpenCode can both draw on one OpenRouter source. `CapacityCheck` reads the registered sources, deduplicated, instead of `Subs`. Codex and OpenRouter stay standalone sources until they have agent adapters. Open: how `Policy` stops hardcoding `Subs`/`PercentSubs` while its TOML sections are named per source | reorganize-v4 | todo |
 | 5a | `FlowEngine` moves to Application, with ports for the dependencies it has in the CLI or Infrastructure: flow loading (`IFlowLoader`), recovery routing (`IRecoveryRouter`, with RulesEngine as the Infrastructure adapter), workspace snapshots, the intent and policy file reads, and answer checking. `IRunner`, `JobContext`, `Loops` and `WorktreeActions.PathFor` move with it, and the `FlowLoader` action-name constants move to Domain | reorganize-v4 | todo |
 | 5b | Tests split into a test project per layer (Domain, Application, Infrastructure) plus a shared `SmallFactory.Tests.Support` for `TestEnv` and `ScriptedGit`. End-to-end CLI tests stay in `SmallFactory.Tests`. Start only after 5a has merged, because `FlowEngine` tests move with it | reorganize-v4 | todo |
-| 6 | Remove the migration-scaffolding tests: the source-scan and type-location assertions in `ArchitectureTests.cs` | cleanup-v4 (to build) | todo |
+| 6a | Add `cleanup-v4`, its `/cleanup` action and its recovery policy for Intent-authorized deletions | config-change-v1 | todo |
+| 6b | Remove the source-scan and type-location tests from the four `ArchitectureTests.cs` files and preserve the assembly-reference guards. Start after 6a is on `main` so this Run can load `cleanup-v4` | cleanup-v4 | todo |
 | later | Rename the `JobResult` case `Failed` to `Errored`, so it can't be confused with `Outcome.Fail`. Keep the serialized `"failed"` and `ExecStatus.Failed` until the status-union Intent | reorganize-v4 | parked |
-| later | `RunRecord` status as a union; a `cleanup-v4` Flow for deleting dead code or tests (slice 6 needs it) | — | parked |
+| later | `RunRecord` status as a union | — | parked |
 
 ## Slice 4 starting points
 
