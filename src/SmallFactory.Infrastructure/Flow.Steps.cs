@@ -1,11 +1,14 @@
-namespace SmallFactory;
+using SmallFactory.Application;
+using SmallFactory.Domain;
+
+namespace SmallFactory.Infrastructure;
 
 public static partial class FlowLoader
 {
     private static Step Parse(StepDoc s, string at, string dir, IReadOnlyList<Step> earlier, bool allowApproval = true)
     {
         var step = ParseAction(s, at, dir, earlier);
-        if (!allowApproval && step.Action == AwaitApproval) throw new InvalidFlowException($"{at} ({step.Action}): not allowed in a recovery path");
+        if (!allowApproval && step.Action == FlowActions.AwaitApproval) throw new InvalidFlowException($"{at} ({step.Action}): not allowed in a recovery path");
         var route = ParseRouteOn(s, $"{at} ({step.Action})");
         CheckOptions(s, step, at);
         return step with
@@ -32,16 +35,16 @@ public static partial class FlowLoader
     private static void CheckOptions(StepDoc s, Step step, string at)
     {
         if (s.Id is { } sid && string.IsNullOrWhiteSpace(sid)) throw new InvalidFlowException($"{at} ({step.Action}): id must not be blank");
-        if ((s.TestName != null || s.ExpectedFailure != null) && step.Action != CheckRed)
-            throw new InvalidFlowException($"{at} ({step.Action}): test_name and expected_failure are only valid for {CheckRed}");
-        if (s.BaseCommit != null && step.Action != CheckRed)
-            throw new InvalidFlowException($"{at} ({step.Action}): base_commit is only valid for {CheckRed}");
-        if (s.Frozen != null && step.Action != CheckTestInventory)
-            throw new InvalidFlowException($"{at} ({step.Action}): frozen is only valid for {CheckTestInventory}");
+        if ((s.TestName != null || s.ExpectedFailure != null) && step.Action != FlowActions.CheckRed)
+            throw new InvalidFlowException($"{at} ({step.Action}): test_name and expected_failure are only valid for {FlowActions.CheckRed}");
+        if (s.BaseCommit != null && step.Action != FlowActions.CheckRed)
+            throw new InvalidFlowException($"{at} ({step.Action}): base_commit is only valid for {FlowActions.CheckRed}");
+        if (s.Frozen != null && step.Action != FlowActions.CheckTestInventory)
+            throw new InvalidFlowException($"{at} ({step.Action}): frozen is only valid for {FlowActions.CheckTestInventory}");
         if ((s.ReadOnly != null || s.ConfineTo != null) && !step.Agentic)
             throw new InvalidFlowException($"{at} ({step.Action}): read_only and confine_to are only valid for agentic Actions");
-        if (s.OnlyAfterRecovery != null && step.Action != AwaitApproval)
-            throw new InvalidFlowException($"{at} ({step.Action}): only_after_recovery is only valid for {AwaitApproval}");
+        if (s.OnlyAfterRecovery != null && step.Action != FlowActions.AwaitApproval)
+            throw new InvalidFlowException($"{at} ({step.Action}): only_after_recovery is only valid for {FlowActions.AwaitApproval}");
         if (s.ConfineTo is { } cp && (string.IsNullOrWhiteSpace(cp) || System.IO.Path.IsPathRooted(cp) || cp.Split('/', '\\').Contains("..")))
             throw new InvalidFlowException($"{at} ({step.Action}): confine_to must be a relative path inside the workspace");
     }
@@ -58,20 +61,20 @@ public static partial class FlowLoader
         if (s.TimeoutMinutes is <= 0) throw new InvalidFlowException($"{at} ({action}): timeout_minutes must be > 0");
 
         if (action.StartsWith('/')) return ParseAgentic(s, action, at, dir);
-        else if (action == CheckTests) return ParseCheckTests(s, action, at);
-        else if (action == CheckRed) return ParseCheckRed(s, action, at);
-        else if (action == CheckTestInventory) return ParseCheckTestInventory(s, action, at);
-        else if (action == CheckCommand) return ParseCheckCommand(s, action, at);
-        else if (action is Commit or Push or MoveToWorktree or MergeToMain or CleanUpWorktree or AwaitApproval)
+        else if (action == FlowActions.CheckTests) return ParseCheckTests(s, action, at);
+        else if (action == FlowActions.CheckRed) return ParseCheckRed(s, action, at);
+        else if (action == FlowActions.CheckTestInventory) return ParseCheckTestInventory(s, action, at);
+        else if (action == FlowActions.CheckCommand) return ParseCheckCommand(s, action, at);
+        else if (action is FlowActions.Commit or FlowActions.Push or FlowActions.MoveToWorktree or FlowActions.MergeToMain or FlowActions.CleanUpWorktree or FlowActions.AwaitApproval)
             return ParseDeterministic(s, action, at, earlier);
         else throw new InvalidFlowException($"{at}: unknown action '{action}' (agentic Actions start with '/'; the deterministic Actions are " +
-            $"{CheckTests}, {CheckRed}, {CheckTestInventory}, {CheckCommand}, {Commit}, {Push}, {MoveToWorktree}, {MergeToMain}, {CleanUpWorktree} and {AwaitApproval})");
+            $"{FlowActions.CheckTests}, {FlowActions.CheckRed}, {FlowActions.CheckTestInventory}, {FlowActions.CheckCommand}, {FlowActions.Commit}, {FlowActions.Push}, {FlowActions.MoveToWorktree}, {FlowActions.MergeToMain}, {FlowActions.CleanUpWorktree} and {FlowActions.AwaitApproval})");
     }
 
     private static Step ParseAgentic(StepDoc s, string action, string at, string dir)
     {
         if (s.Command != null || s.CoverageDir != null || s.MinLineRate != null)
-            throw new InvalidFlowException($"{at} ({action}): command, coverage_dir and min_line_rate are only valid for {CheckTests}");
+            throw new InvalidFlowException($"{at} ({action}): command, coverage_dir and min_line_rate are only valid for {FlowActions.CheckTests}");
         var prompt = System.IO.Path.Combine(dir, "actions", action.TrimStart('/') + ".md");
         if (action.Length < 2 || !File.Exists(prompt))
             throw new InvalidFlowException($"{at} ({action}): prompt file not found: {prompt}");
@@ -96,7 +99,7 @@ public static partial class FlowLoader
             (string.IsNullOrWhiteSpace(s.TestName) || string.IsNullOrWhiteSpace(s.ExpectedFailure)))
             throw new InvalidFlowException($"{at} ({action}): test_name and expected_failure must be supplied together or obtained from diagnosis");
         if (s.CoverageDir != null || s.MinLineRate != null)
-            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckRed}");
+            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {FlowActions.CheckRed}");
         if (s.BaseCommit is { } commit && (commit.Length is not (40 or 64) || !commit.All(char.IsAsciiHexDigit)))
             throw new InvalidFlowException($"{at} ({action}): base_commit must be a full Git commit ID");
         // The check above guarantees ExpectedFailure is set whenever TestName is.
@@ -109,7 +112,7 @@ public static partial class FlowLoader
     {
         if (string.IsNullOrWhiteSpace(s.Command)) throw new InvalidFlowException($"{at} ({action}): 'command' is required");
         if (s.CoverageDir != null || s.MinLineRate != null)
-            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckTestInventory}");
+            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {FlowActions.CheckTestInventory}");
         return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0);
     }
 
@@ -117,15 +120,15 @@ public static partial class FlowLoader
     {
         if (string.IsNullOrWhiteSpace(s.Command)) throw new InvalidFlowException($"{at} ({action}): 'command' is required");
         if (s.CoverageDir != null || s.MinLineRate != null)
-            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {CheckCommand}");
+            throw new InvalidFlowException($"{at} ({action}): coverage_dir and min_line_rate are not valid for {FlowActions.CheckCommand}");
         return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 15), null, s.Command, null, 0);
     }
 
     private static Step ParseDeterministic(StepDoc s, string action, string at, IReadOnlyList<Step> earlier)
     {
         if (s.Command != null || s.CoverageDir != null || s.MinLineRate != null)
-            throw new InvalidFlowException($"{at} ({action}): command, coverage_dir and min_line_rate are only valid for {CheckTests}");
-        var needs = action == MergeToMain ? MoveToWorktree : action == CleanUpWorktree ? MergeToMain : null;
+            throw new InvalidFlowException($"{at} ({action}): command, coverage_dir and min_line_rate are only valid for {FlowActions.CheckTests}");
+        var needs = action == FlowActions.MergeToMain ? FlowActions.MoveToWorktree : action == FlowActions.CleanUpWorktree ? FlowActions.MergeToMain : null;
         if (needs != null && !earlier.Any(x => x.Action == needs))
             throw new InvalidFlowException($"{at} ({action}): requires an earlier {needs} step");
         return new Step(action, false, TimeSpan.FromMinutes(s.TimeoutMinutes ?? 5), null, null, null, 0);

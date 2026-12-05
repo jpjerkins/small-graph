@@ -31,6 +31,7 @@ public class ArchitectureTests
     [InlineData(typeof(Reserve))]
     [InlineData(typeof(Vacation))]
     [InlineData(typeof(Override))]
+    [InlineData(typeof(FlowActions))]
     public void Type_lives_in_the_domain(Type type)
     {
         Assert.Equal("SmallFactory.Domain", type.Assembly.GetName().Name);
@@ -47,7 +48,7 @@ public class ArchitectureTests
     [Fact]
     public void Infrastructure_references_only_the_bcl_oneof_the_domain_and_the_application() =>
         Assert.All(typeof(GitCli).Assembly.GetReferencedAssemblies(),
-            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet" or "Tomlyn", a.FullName));
+            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet" or "Tomlyn" or "RulesEngine", a.FullName));
 
     [Fact]
     public void Cli_does_not_reference_tomlyn() =>
@@ -88,6 +89,36 @@ public class ArchitectureTests
     [InlineData(typeof(CodexReader), "SmallFactory.Infrastructure")]
     [InlineData(typeof(OpenRouterReader), "SmallFactory.Infrastructure")]
     [InlineData(typeof(UnreadableException), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(FlowEngine), "SmallFactory.Application")]
+    [InlineData(typeof(RunResult), "SmallFactory.Application")]
+    [InlineData(typeof(ApprovalRefusedException), "SmallFactory.Application")]
+    [InlineData(typeof(IRunner), "SmallFactory.Application")]
+    [InlineData(typeof(JobContext), "SmallFactory.Application")]
+    [InlineData(typeof(Loops), "SmallFactory.Application")]
+    [InlineData(typeof(OpenLoop), "SmallFactory.Application")]
+    [InlineData(typeof(Changes), "SmallFactory.Application")]
+    [InlineData(typeof(InvalidQuestionsException), "SmallFactory.Application")]
+    [InlineData(typeof(InvalidFlowException), "SmallFactory.Application")]
+    [InlineData(typeof(WorktreePaths), "SmallFactory.Application")]
+    [InlineData(typeof(IFlowLoader), "SmallFactory.Application")]
+    [InlineData(typeof(IRecoveryRouter), "SmallFactory.Application")]
+    [InlineData(typeof(RecoveryDecision), "SmallFactory.Application")]
+    [InlineData(typeof(IWorkspaceSnapshots), "SmallFactory.Application")]
+    [InlineData(typeof(IWorkspaceSnapshot), "SmallFactory.Application")]
+    [InlineData(typeof(IFileReader), "SmallFactory.Application")]
+    [InlineData(typeof(IAnswerCheck), "SmallFactory.Application")]
+    [InlineData(typeof(FlowLoader), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(FlowDoc), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(RecoveryDoc), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(StepDoc), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(FlowFileLoader), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(RulesEngineRouter), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(FileWorkspaceSnapshots), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(WorkspaceSnapshot), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(DiskFiles), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(QuestionAnswers), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(QuestionList), "SmallFactory.Infrastructure")]
+    [InlineData(typeof(Question), "SmallFactory.Infrastructure")]
     public void Type_lives_in_its_layer(Type type, string layer)
     {
         Assert.Equal(layer, type.Assembly.GetName().Name);

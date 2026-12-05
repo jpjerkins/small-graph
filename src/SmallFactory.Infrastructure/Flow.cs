@@ -2,10 +2,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
+using SmallFactory.Application;
+using SmallFactory.Domain;
 
-namespace SmallFactory;
-
-public sealed class InvalidFlowException(string message) : Exception(message);
+namespace SmallFactory.Infrastructure;
 
 /// <summary>YAML shape; unknown keys make YamlDotNet throw, which we surface as an InvalidFlowException.</summary>
 public sealed class FlowDoc
@@ -43,17 +43,6 @@ public sealed class StepDoc
 
 public static partial class FlowLoader
 {
-    public const string CheckTests = "CheckTests";
-    public const string Commit = "Commit";
-    public const string Push = "Push";
-    public const string MoveToWorktree = "MoveToWorktree";
-    public const string MergeToMain = "MergeToMain";
-    public const string CleanUpWorktree = "CleanUpWorktree";
-    public const string AwaitApproval = "AwaitApproval";
-    public const string CheckRed = "CheckRed";
-    public const string CheckTestInventory = "CheckTestInventory";
-    public const string CheckCommand = "CheckCommand";
-
     public static Flow Load(string path)
     {
         var doc = ReadDoc(path);
@@ -94,7 +83,7 @@ public static partial class FlowLoader
         {
             var at = $"invalid flow: step {i + 1}";
             var st = Parse(docs[i], at, dir, steps);
-            if (st.Action is MoveToWorktree or MergeToMain or CleanUpWorktree && !seen.Add(st.Action))
+            if (st.Action is FlowActions.MoveToWorktree or FlowActions.MergeToMain or FlowActions.CleanUpWorktree && !seen.Add(st.Action))
                 throw new InvalidFlowException($"{at} ({st.Action}): {st.Action} may appear only once");
             CheckId(st, at, ids);
             steps.Add(st);

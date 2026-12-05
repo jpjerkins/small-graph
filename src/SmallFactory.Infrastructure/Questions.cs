@@ -2,10 +2,9 @@ using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
+using SmallFactory.Application;
 
-namespace SmallFactory;
-
-public sealed class InvalidQuestionsException(string message) : Exception(message);
+namespace SmallFactory.Infrastructure;
 
 public sealed class Question
 {

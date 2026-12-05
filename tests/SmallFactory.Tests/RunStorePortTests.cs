@@ -58,7 +58,7 @@ public class RunStorePortTests
         var runner = new DeterministicRunner();
 
         var e = await Assert.ThrowsAsync<ApprovalRefusedException>(() =>
-            new FlowEngine(runner, runner, TextWriter.Null, git, store).ApproveAsync(runId, CancellationToken.None));
+            new FlowEngine(runner, runner, TextWriter.Null, git, store, new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers()).ApproveAsync(runId, CancellationToken.None));
 
         Assert.Equal(code, e.Code);
         Assert.Equal(string.Format(message, runsDir), e.Message);

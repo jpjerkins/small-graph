@@ -1,4 +1,6 @@
-namespace SmallFactory;
+using SmallFactory.Domain;
+
+namespace SmallFactory.Application;
 
 public sealed partial class FlowEngine
 {
@@ -19,9 +21,9 @@ public sealed partial class FlowEngine
     {
         internal AwaitingRecord? Wait { get; init; }
         internal JobRecord? Continuing { get; set; } // the Job being resumed, until it starts
-        internal required WorkspaceSnapshot Original { get; init; }
+        internal required IWorkspaceSnapshot Original { get; init; }
         internal required string Current { get; set; } // pushd/popd: MoveToWorktree enters the worktree, MergeToMain returns
-        internal required WorkspaceSnapshot Snapshot { get; set; }
+        internal required IWorkspaceSnapshot Snapshot { get; set; }
         internal required Dictionary<string, int> Attempts { get; init; } // entries per recovery path, per Run
         internal string? RecoveryPath { get; set; }
         internal required IReadOnlyList<Step> Seq { get; set; } // the main sequence, or the steps of the recovery path being run
@@ -34,9 +36,9 @@ public sealed partial class FlowEngine
     }
 
     private async Task<RunResult> DriveAsync(RunRecord run, IReadOnlyList<Step> steps, int start, string workspace,
-        IJournal journal, CancellationToken ct, string? resumeAt = null, Flow? routing = null, (AwaitingRecord Wait, JobRecord Job)? resumed = null)
+        IJournal journal, CancellationToken ct, string? resumeAt = null, Flow? routingFlow = null, (AwaitingRecord Wait, JobRecord Job)? resumed = null)
     {
-        var c = new DriveContext(run, steps, workspace, store, journal, routing, ct);
+        var c = new DriveContext(run, steps, workspace, store, journal, routingFlow, ct);
         try
         {
             var s = LoadState(c, start, resumeAt, resumed?.Wait, resumed?.Job);
@@ -51,11 +53,11 @@ public sealed partial class FlowEngine
         }
     }
 
-    private static DriveState LoadState(DriveContext c, int start, string? resumeAt, AwaitingRecord? wait, JobRecord? continuing)
+    private DriveState LoadState(DriveContext c, int start, string? resumeAt, AwaitingRecord? wait, JobRecord? continuing)
     {
-        var original = WorkspaceSnapshot.Take(c.Workspace, c.Store.RunsDir, resumeAt is null ? wait?.Baseline : null);
+        var original = snapshots.Take(c.Workspace, c.Store.RunsDir, resumeAt is null ? wait?.Baseline : null);
         var current = resumeAt ?? c.Workspace;
-        var snapshot = resumeAt is null ? original : WorkspaceSnapshot.Take(current, c.Store.RunsDir, wait?.Baseline);
+        var snapshot = resumeAt is null ? original : snapshots.Take(current, c.Store.RunsDir, wait?.Baseline);
         var attempts = new Dictionary<string, int>(wait?.Attempts ?? []);
         var path = wait?.Path;
         var seq = path is null ? c.Steps : c.Routing!.Recovery![path].Steps;
@@ -82,8 +84,8 @@ public sealed partial class FlowEngine
                 continue;
             }
             var step = s.Seq[s.Index];
-            if (step.Action == FlowLoader.AwaitApproval && step.OnlyAfterRecovery && s.Attempts.Count == 0) continue;
-            if (step.Action == FlowLoader.AwaitApproval) return await PauseForApprovalAsync(c, s);
+            if (step.Action == FlowActions.AwaitApproval && step.OnlyAfterRecovery && s.Attempts.Count == 0) continue;
+            if (step.Action == FlowActions.AwaitApproval) return await PauseForApprovalAsync(c, s);
             if (c.Ct.IsCancellationRequested) return Finish(c, ExecStatus.Interrupted, null, step.Action, $"interrupted before {step.Action}");
             if (await RunStepAsync(c, s, step) is { } ended) return ended;
         }
@@ -144,15 +146,15 @@ public sealed partial class FlowEngine
     private async Task<RunResult?> RouteAsync(DriveContext c, DriveState s, JobRun jr, JobResult result, Outcome outcome, string? why)
     {
         var (step, job) = (jr.Step, jr.Job);
-        var routing = c.Routing!;
-        var (d, revision) = await EvaluateAsync(routing.Policy!, step, outcome, why);
+        var flow = c.Routing!;
+        var d = await routing.EvaluateAsync(flow.Policy!, step, outcome, why);
         if (d.Problem != null)
             return Stop(c, s, $"{d.Problem} for {step.Action}{(step.Id is null ? "" : $" '{step.Id}'")} {Lower(outcome)}{(why is null ? "" : $" ({why})")}");
-        if (!routing.Recovery!.TryGetValue(d.Path!, out var rp)) return Stop(c, s, $"rule '{d.Rule}' selected undeclared recovery path '{d.Path}'");
+        if (!flow.Recovery!.TryGetValue(d.Path!, out var rp)) return Stop(c, s, $"rule '{d.Rule}' selected undeclared recovery path '{d.Path}'");
         var attempt = s.Attempts[d.Path!] = s.Attempts.GetValueOrDefault(d.Path!) + 1;
         if (attempt > rp.MaxAttempts) return Stop(c, s, $"recovery path '{d.Path}' exhausted its limit of {rp.MaxAttempts} attempt(s)");
         c.Journal.Write("recovery.routed", ("job", job.Id), ("trigger_evidence", job.Evidence), ("outcome", job.Outcome), ("reason", why),
-            ("policy", routing.Policy), ("policy_revision", revision), ("rule", d.Rule), ("path", d.Path), ("attempt", attempt));
+            ("policy", flow.Policy), ("policy_revision", d.Revision), ("rule", d.Rule), ("path", d.Path), ("attempt", attempt));
         progress.WriteLine($"{jr.Tag} routed to recovery path '{d.Path}' (attempt {attempt}) by rule '{d.Rule}'");
         if (s.RecoveryPath is null) s.Triggers.Add(job);
         s.TriggerEvidence = job.Evidence;

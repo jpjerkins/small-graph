@@ -6,6 +6,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="RulesEngine" Version="6.0.1" />
     <PackageReference Include="Tomlyn" Version="2.11.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
   </ItemGroup>

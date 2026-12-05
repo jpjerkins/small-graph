@@ -3,13 +3,11 @@ namespace SmallFactory;
 /// <summary>Worktree Actions. MoveToWorktree and CleanUpWorktree run in the original workspace; so does MergeToMain.</summary>
 internal static class WorktreeActions
 {
-    public static string PathFor(string workspace, string runId) => Path.Combine(workspace, ".small-graph", "worktrees", runId);
-
     public static Task<JobResult> MoveAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, async g =>
     {
         if (!await g.Commands.IsWorkTreeAsync(c.Workspace)) return g.Fail("not a git repository");
 
-        var path = PathFor(c.Workspace, g.RunId);
+        var path = WorktreePaths.PathFor(c.Workspace, g.RunId);
         if (Directory.Exists(path) || File.Exists(path)) return g.Fail($"worktree path already exists: {path}");
         if (await g.Commands.BranchExistsAsync(c.Workspace, g.RunId)) return g.Fail($"branch already exists: {g.RunId}");
 
@@ -32,7 +30,7 @@ internal static class WorktreeActions
 
     public static Task<JobResult> CleanUpAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, async g =>
     {
-        var path = PathFor(c.Workspace, g.RunId);
+        var path = WorktreePaths.PathFor(c.Workspace, g.RunId);
         await g.Commands.RemoveWorktreeAsync(c.Workspace, path);
         await g.Commands.DeleteBranchAsync(c.Workspace, g.RunId);
         return g.Pass($"removed worktree {path} and branch {g.RunId}");

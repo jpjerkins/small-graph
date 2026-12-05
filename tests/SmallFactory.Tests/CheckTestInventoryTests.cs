@@ -20,8 +20,8 @@ public class CheckTestInventoryLoaderTests
     public void CommandAloneGivesDeterministicStepWithDefaults()
     {
         var s = Load("name: x\nsteps:\n  - action: CheckTestInventory\n    command: echo hi\n").Steps.Single();
-        Assert.Equal("CheckTestInventory", FlowLoader.CheckTestInventory);
-        Assert.Equal(FlowLoader.CheckTestInventory, s.Action);
+        Assert.Equal("CheckTestInventory", FlowActions.CheckTestInventory);
+        Assert.Equal(FlowActions.CheckTestInventory, s.Action);
         Assert.Equal("echo hi", s.Command);
         Assert.False(s.Agentic);
         Assert.Equal(TimeSpan.FromMinutes(15), s.Timeout);
