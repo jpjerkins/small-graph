@@ -3,21 +3,21 @@ namespace SmallFactory;
 public static class Cli
 {
     public const string Usage = """
-        Usage: small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
+        Usage: small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
         Usage: small-graph capacity-check [--dir <dir>]   (dir defaults to $SMALL_GRAPH_HOME/capacity)
 
         Usage: small-graph loops list [--runs-dir <dir>]
-               small-graph loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
+               small-graph loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
                small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
 
-        Usage: small-graph approve <run-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
+        Usage: small-graph approve <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
-        Usage: small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|opencode>] [--harness <executable>] [--model <model>]
+        Usage: small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
-        Claude is the default agent. The default executable is `claude` or `opencode`, matching the agent; --harness overrides only
-        the executable. --model is OpenCode-only. Agent options are not persisted: repeat your OpenCode flags on approve or resume
-        to reuse them.
+        Claude is the default agent. The default executable is `claude`, `codex` or `opencode`, matching the agent; --harness overrides
+        only the executable. --model is for OpenCode and Codex only. Agent options are not persisted: repeat your agent flags on
+        approve or resume to reuse them.
 
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
@@ -73,8 +73,8 @@ public static class Cli
     private static string? AgentProblem(Dictionary<string, string> opts)
     {
         var agent = opts.GetValueOrDefault("--agent") ?? "claude";
-        if (agent is not ("claude" or "opencode")) return $"invalid --agent '{agent}'; expected 'claude' or 'opencode'";
-        return agent == "claude" && opts.ContainsKey("--model") ? "--model requires --agent opencode" : null;
+        if (agent is not ("claude" or "codex" or "opencode")) return $"invalid --agent '{agent}'; expected 'claude', 'codex' or 'opencode'";
+        return agent == "claude" && opts.ContainsKey("--model") ? "--model requires --agent opencode or codex" : null;
     }
 
     private static HttpClient AgentHttp() => new() { Timeout = TimeSpan.FromSeconds(20) };
@@ -84,9 +84,13 @@ public static class Cli
         var agent = opts.GetValueOrDefault("--agent") ?? "claude";
         var executable = opts.GetValueOrDefault("--harness") ?? agent;
         if (executable.Contains(Path.DirectorySeparatorChar)) executable = Path.GetFullPath(executable); // the agent runs with cwd = workspace
-        return agent == "claude"
-            ? new ClaudeAgent(executable)
-            : new OpenCodeAgent(executable, AgentCapacity.FromApi(new OpenRouterReader(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))), opts.GetValueOrDefault("--model"));
+        var model = opts.GetValueOrDefault("--model");
+        return agent switch
+        {
+            "claude" => new ClaudeAgent(executable),
+            "codex" => new CodexAgent(executable, model),
+            _ => new OpenCodeAgent(executable, AgentCapacity.FromApi(new OpenRouterReader(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))), model),
+        };
     }
 
     private static FlowEngine Engine(IAgent agent, string runsDir, TextWriter @out) =>
