@@ -44,7 +44,7 @@ There is no fixed implementation order. Each addition should address a demonstra
 | Observed need | Possible capability |
 | --- | --- |
 | A Job needs a question answered, permission granted, or a blocker resolved | Persistent Open Loops with ownership, Resolution, Closure, and eventually managed suspension and resumption. |
-| Too many decisions reach the owner | Foreman routing and specialist Desks, such as an Architecture Desk with standing guidance and delegated authority; Escalation only when needed. |
+| Too many decisions reach the owner | Foreman routing and specialist Desks with standing guidance and delegated authority, such as the [Architecture Desk](architecture-desk.md). Escalation only when needed. |
 | The owner needs help tracking commitments and attention | Chief of Staff for prioritization, follow-up, and delegation. |
 | Agent sessions or other resources are exhausted | Resource-aware admission before dispatch, using Budget, Capacity, and Rate Limit constraints rather than a check Step in every Flow. |
 | One harness is insufficient | Additional agent harness adapters within the agentic Runner. |
