@@ -171,3 +171,48 @@ Honest answer: the **kernel** is as small as ever — arguably ideas packed tigh
 So the real position is not "small-graph isn't small anymore" — it is that **the core never stopped being small, but the repo stopped acting like it, and acted as if all four products were one product.** The fix is mostly subtraction and boundary-drawing, not new architecture. If after that the kernel itself felt too big, that would be a different finding — but it is not visible yet: Flow / Step / Job / Outcome / Journal-as-contract is about as lean as a verifiable-execution core gets.
 
 One caveat worth stating plainly: several of these judgments (which example flow ships, whether to split the repo, whether to keep the Codex/OpenCode support) are product/ownership calls, not engineering ones. The analysis shows where the concept mass sits; which cuts to actually make depends on audience and appetite — but the direction (fewer, sharper concepts; optional things optional) is independent of those calls.
+
+---
+
+## Appendix B: the fork question — teaching artifact vs. personal tool
+
+*Follow-up discussion, added 2026-12-06. The owner's framing is preserved as stated, followed by the response.*
+
+### The options on the table
+
+> Here are the main options:
+>
+> - **Fork the repo**: Fork the current repo — perhaps calling the new repo "large-graph" — and revert (better: *rewind*) the small-graph repo to the point where it represents a proper "teaching repo".
+> - **Separate-out installable extras**: Define the seams where new assemblies or programs could be dropped in to provide optional features. You've already described several candidates, and I have plenty more in my roadmap planned. Doesn't need to be a full "plug-in system" with online catalog, store, and with listing fees; could just be documented interfaces and folders where implementations are looked-for. Even if I go with the next option, I need to define what "Done" is for the "learning/teaching repo" and what belongs external to it.
+> - **Design back to small**: Consider solutions like your suggestion about eliminating the MS Rules Engine — careful, thoughtful design of components that provide needed features. I can't help but think that desks, open loops, and certain other concepts could be designed well-enough to raise the expressiveness-to-concepts ratio back up.
+>
+> I had too many purposes in-mind. A learning project for me becoming a teaching project for others are compatible. But a fully-featured factory to manage my subscription limits and my attention is not. And it was when I started growing the former into the latter (and simultaneously stopped designing hands-on) that "distribution" starting gaining weight. So the goal is to figure-out how to meet the "teaching" goal (perhaps better: "Where to stop" for that) while growing what is truly the most successful factory I've built to-date into what I need personally. Thoughts?
+
+### Response
+
+Honest read, after staring at the actual tree rather than the options in the abstract: **options 2 and 3 are the same project; option 1 is a packaging decision you should make only after they're done.** And the teaching/personal split is real — but there's a cleaner line through it than "rewind".
+
+**Why rewind is fragile.** "Rewind small-graph to the teaching state" assumes some commit *is* the teaching repo. But the repo at any past commit is whatever was half-finished that week — scaffolding, mid-slice migrations, red-tests merge commits, samples nobody asked for. You'd be curating an archaeological layer, not a lesson. The alternative — replaying the history as a teaching narrative — is nobler and is real work nobody should volunteer for. And two repos means two CIs, duplicated skills/install/docs, and a cherry-pick tax on every core fix, forever. Forks quietly die unless the core is already small and stable, which is exactly what option 3 is for.
+
+**The inversion that matters.** Option 3 (design back to small) is not an alternative to the fork decision — it is the *prerequisite* for any of them. If the core shrinks to: Flow, Step, Job, Outcome, Journal, one Flow family, honest docs, no RulesEngine, unified approve/resume, `capacity-check` behind a seam — then:
+
+- Option 2 costs almost nothing: extras are folders or tiny sibling assemblies that depend on the core, never the reverse, enforced by the existing architecture tests extended to "core does not reference extras". No plugin manager, no discovery, no config file — just one-way dependencies and a convention ("extras live in `extras/` or a separate repo; core never references them").
+- Option 1 becomes trivially viable too: a teach tag or fork is cheap once the core is small and honest.
+
+So the order is forced: **3 first, 2 as the steady state, 1 only if the extras start needing their own release cadence.**
+
+**On extras vs. plugins, since a plugin system was half-described above:** resist it. "Folders we look in + documented interfaces" works precisely because it is not a runtime plugin system — no versioning protocol, no lifecycle, no security surface. Define the seams as *data contracts*, not code interfaces: the journal JSONL schema, the `run.yaml` shape, exit codes, the Flow YAML schema. Extras consume those; they don't get loaded into the process. `capacity-check`, `loops`, desks, a future OpenClaw host — all can live behind "reads/writes the run directory" semantics. The day in-proc plugins are genuinely needed, the cost of deleting a folder of extras will be obviously zero — that's the test.
+
+**Where teaching stops (the hard part).** Draw the boundary by what the lesson requires, not by what feels polite:
+
+- **In the teaching artifact:** Intent, Flow, Step, Action, Runner, `Outcome` vs `ExecutionStatus`, Journal, evidence, Run as isolated work, one canonical Flow (v4 semantics, renamed), one harness, failure as data. Enough to run the demo, read the journal, and explain the outcome — and not one concept more.
+- **Taught as narrative, not shipped:** recovery routing, approval gates, confined agents. The lesson *references* them ("here's what happens next in the real tool") without requiring them to run. A story beat, not a feature flag.
+- **Outside teaching entirely:** capacity-check, loops/open-loops as a CLI, desks, budgets, worker dispatch, PWA. These exist because they serve the owner's attention and subscriptions. They are the reason this repo exists for its owner — and precisely what makes it not-a-lesson.
+
+A useful smell test: if a learner can't fault the behavior by reading one file and running one command, it doesn't belong in the teaching surface. `capacity-check` fails that test gloriously.
+
+**Practical mechanics, if you take this route:** don't rewind — **tag**. Mark `teach/0.1` (or `lesson-0-complete`) after the cleanup lands, and point `docs/lessons/` at the tag, not `main`. `main` keeps growing; the lessons stay reproducible; nobody force-pushes history or maintains two divergent copies. If this is later outgrown (extras evolving weekly, docs splitting audiences), then split the repo — with the confidence of forking a small, true core rather than an accretion.
+
+**One process note, since it was named:** "stopped designing hands-on" is the actual root cause — not the lack of an extras mechanism. Whichever boundary is drawn, give it teeth the way the architecture already has teeth: an architecture test that fails if core gains a dependency or folder outside an allowlist; a concept-budget rule (new concept ⇒ ADR + a deletion) applied to the owner's feature impulses, not just the factory's; and a recurring "is this still one sentence?" test on every named concept. That catches drift at the moment it starts, which is the only cheap time to catch it — and it is the same discipline that made the kernel good in the first place.
+
+None of this commits anyone to anything today. Sequencing suggestion: (1) docs truth pass + RulesEngine removal + flow consolidation; (2) draw the extras seam and move capacity-check and loops behind it; (3) tag the teaching snapshot and rewire the lessons to it; (4) stop — and let option 1 remain available rather than taken preemptively.
