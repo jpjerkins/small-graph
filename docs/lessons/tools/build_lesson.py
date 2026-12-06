@@ -217,9 +217,10 @@ def build_video(lesson: Path):
 
 def publish(lesson: Path):
     deck, _, _ = load(lesson)
-    video = lesson / "dist" / f"{slug_name(lesson, deck)}.mp4"
-    if not video.exists():
-        sys.exit(f"no video at {video}; run the 'video' step first")
+    name = f"{slug_name(lesson, deck)}.mp4"
+    video = next((v for v in (lesson / "dist" / name, lesson / name) if v.exists()), None)
+    if video is None:
+        sys.exit(f"no {name} in {lesson / 'dist'} or {lesson}; run the 'video' step first")
     if subprocess.run(["gh", "release", "view", RELEASE_TAG], capture_output=True).returncode != 0:
         subprocess.run(["gh", "release", "create", RELEASE_TAG, "--title", "Lesson media",
                         "--notes", "Videos for docs/lessons. Rebuilt with docs/lessons/tools/build_lesson.py."], check=True)
