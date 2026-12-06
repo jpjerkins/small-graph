@@ -1,0 +1,10 @@
+<section id="outcome" class="accent" data-title="Execution status vs Outcome">
+<p class="eyebrow">The key distinction</p>
+<p class="quote" style="font-size:72px;line-height:1.1;max-width:1600px">Execution status says whether the work <u>ran</u>. Outcome says whether it <u>achieved its purpose</u>.</p>
+<table class="terms" style="margin-top:16px">
+<tr><td class="mono">exit 0</td><td style="color:var(--ink)">Every Job passed: the change is verified against the Intent.</td></tr>
+<tr><td class="mono">exit 1</td><td style="color:var(--ink)">A Job ran fine and its Outcome is <b>fail</b>, e.g. /verify found an unmet requirement.</td></tr>
+<tr><td class="mono">exit 2</td><td style="color:var(--ink)">Runner failure: crash, timeout, unreadable result. No valid Outcome.</td></tr>
+</table>
+<aside>This next distinction matters more than any other. Execution status says whether the work ran. Outcome says whether it achieved its purpose. A verification Job can run perfectly and still report fail, because it found an unmet requirement. A crashed Job has no valid Outcome at all. Small graph keeps these apart all the way to its exit codes: zero for pass, one for a fail outcome, two for a runner failure.</aside>
+</section>

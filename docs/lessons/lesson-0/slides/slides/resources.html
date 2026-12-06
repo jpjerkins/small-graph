@@ -1,0 +1,12 @@
+<section id="resources">
+<p class="eyebrow">Resource governance</p>
+<h2>Work spends limited things</h2>
+<p class="lede">Compute, tokens, money, agent sessions, and human attention.</p>
+<div class="cards">
+<div class="card"><p class="tag" style="color:var(--amber)">Budget</p><h3>How much, in total</h3><p class="body">An allocation of a consumable resource to a scope, maybe over a time window.</p></div>
+<div class="card"><p class="tag" style="color:var(--amber)">Capacity</p><h3>How much at once</h3><p class="body">A limit on simultaneous use, such as one active Job at a time.</p></div>
+<div class="card"><p class="tag" style="color:var(--amber)">Rate Limit</p><h3>How fast</h3><p class="body">A limit on use per unit of time.</p></div>
+</div>
+<p class="code" style="font-size:24px;padding:28px 40px">$ small-graph capacity-check<br><span class="k">OK</span>&nbsp;&nbsp;&nbsp;claude &lt;reason&gt; margin=&lt;m&gt;<br><span class="s">HOLD</span> openrouter &lt;reason&gt; margin=&lt;m&gt;&nbsp;&nbsp;<span class="c"># any HOLD: start no new autonomous work</span></p>
+<aside>Work consumes resources: tokens, money, agent sessions, and your own attention. Small factory names three kinds of limit. A Budget caps total use over time. Capacity caps how much runs at once. A Rate Limit caps use per unit of time. The capacity check command already applies this idea: it holds back autonomous work, so there is capacity left for you.</aside>
+</section>

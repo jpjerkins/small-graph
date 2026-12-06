@@ -1,0 +1,70 @@
+:root{
+  --ink:#16212F; --paper:#F5F3EE; --card:#FFFDF8; --line:#DCD6C9; --muted:#4A5568;
+  --amber:#96550A; --amber-lt:#F0B44C; --teal:#1F6F6A; --teal-lt:#7FD1C6; --night:#13202F; --night-muted:#B9C6D3;
+}
+section{padding:128px;background:var(--paper);color:var(--ink);font-family:'Inter',Arial,sans-serif;display:flex;flex-direction:column;gap:40px}
+section.dark{background:var(--night);color:var(--paper)}
+section.accent{background:var(--amber-lt);color:var(--ink)}
+h1,h2,h3{font-family:'Space Grotesk',Arial,sans-serif;margin:0;letter-spacing:-0.01em}
+h1{font-size:120px;font-weight:700;line-height:1.02}
+h2{font-size:72px;font-weight:700;line-height:1.08}
+h3{font-size:32px;font-weight:600;line-height:1.2}
+p{margin:0;font-size:32px;line-height:1.4}
+.eyebrow{font-size:24px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--amber)}
+.dark .eyebrow{color:var(--amber-lt)}
+.accent .eyebrow{color:var(--ink)}
+.lede{font-size:32px;color:var(--muted);max-width:1400px}
+.dark .lede{color:var(--night-muted)}
+.small{font-size:24px;line-height:1.4;color:var(--muted)}
+.dark .small{color:var(--night-muted)}
+.mono{font-family:'JetBrains Mono','Courier New',monospace}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:32px}
+.cards.two{grid-template-columns:repeat(2,1fr)}
+.cards.four{grid-template-columns:repeat(4,1fr)}
+.card{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:40px;display:flex;flex-direction:column;gap:16px}
+.dark .card{background:#1C2D40;border-color:#2E4359}
+.card .body{font-size:28px;line-height:1.45;color:var(--muted)}
+.dark .card .body{color:var(--night-muted)}
+.card .tag{font-size:24px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.card.agentic{border-top:10px solid var(--amber-lt)}
+.card.det{border-top:10px solid var(--teal-lt)}
+.card.agentic .tag{color:var(--amber)}
+.card.det .tag{color:var(--teal)}
+.code{font-family:'JetBrains Mono','Courier New',monospace;font-size:28px;line-height:1.5;background:var(--night);color:var(--paper);border-radius:16px;padding:40px 48px}
+.code .k{color:var(--teal-lt)}
+.code .s{color:var(--amber-lt)}
+.code .c{color:#8A9BB0}
+.row{display:flex;gap:48px;align-items:flex-start}
+.grow{flex:1}
+.chain{display:flex;align-items:center;gap:16px}
+.node{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:28px 24px;font-family:'Space Grotesk',Arial,sans-serif;font-size:32px;font-weight:600;text-align:center}
+.dark .node{background:#1C2D40;border-color:#2E4359;color:var(--paper)}
+.node.hl{background:var(--amber-lt);border-color:var(--amber-lt);color:var(--ink)}
+.node .sub{display:block;font-family:'Inter',Arial,sans-serif;font-size:24px;font-weight:400;color:var(--muted);margin-top:6px}
+.node.hl .sub{color:var(--ink)}
+.dark .node .sub{color:var(--night-muted)}
+.dark .node.hl .sub{color:var(--ink)}
+.card h3{font-size:36px}
+.arrow{font-size:44px;color:var(--amber);font-weight:600}
+.dark .arrow{color:var(--amber-lt)}
+.terms{width:100%;border-collapse:collapse}
+.terms td{font-size:32px;line-height:1.4;padding:22px 0;border-top:2px solid var(--line);vertical-align:top}
+.terms td:first-child{font-family:'Space Grotesk',Arial,sans-serif;font-weight:600;width:340px;color:var(--ink)}
+.terms td:last-child{color:var(--muted)}
+.dark .terms td{border-color:#2E4359}
+.dark .terms td:first-child{color:var(--paper)}
+.dark .terms td:last-child{color:var(--night-muted)}
+.big{font-family:'Space Grotesk',Arial,sans-serif;font-size:120px;font-weight:700;line-height:1}
+.quote{font-family:'Space Grotesk',Arial,sans-serif;font-size:44px;font-weight:600;line-height:1.25;max-width:1500px}
+.foot{position:absolute;left:128px;bottom:64px;width:1664px;font-size:24px;color:var(--muted)}
+.dark .foot{color:var(--night-muted)}
+.steps{display:flex;flex-direction:column;gap:18px}
+.steps p{font-size:36px}
+.steps b{font-family:'Space Grotesk',Arial,sans-serif;color:var(--amber)}
+.dark .steps b{color:var(--amber-lt)}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}}
+section > *:not(aside){animation:rise .6s ease-out both}
+section > *:nth-child(2){animation-delay:.12s}
+section > *:nth-child(3){animation-delay:.24s}
+section > *:nth-child(4){animation-delay:.36s}
+section > *:nth-child(5){animation-delay:.48s}

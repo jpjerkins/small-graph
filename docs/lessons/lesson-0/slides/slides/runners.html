@@ -1,0 +1,10 @@
+<section id="runners">
+<p class="eyebrow">Definition</p>
+<h2>Two kinds of Action, one model</h2>
+<div class="cards two">
+<div class="card agentic"><p class="tag">Agentic · starts with /</p><h3>An AI agent does the work</h3><p class="body">The Runner hands the prompt in <span class="mono">actions/&lt;name&gt;.md</span> to an agent: Claude Code, Codex or OpenCode.</p><p class="body mono">/write-tests · /pass-tests · /verify · /diagnose-test-failure</p></div>
+<div class="card det"><p class="tag">Deterministic</p><h3>Ordinary code does the work</h3><p class="body">Same input, same result. Runs commands and checks evidence.</p><p class="body mono">CheckTests · CheckCommand · CheckRed · Commit · MergeToMain · Push · AwaitApproval</p></div>
+</div>
+<p class="lede">A <b>Runner</b> turns each kind into one common model. Agents create; deterministic checks keep them honest.</p>
+<aside>Actions come in categories, and each category has a Runner that executes it. Agentic actions start with a slash. They hand a prompt to an AI agent, such as Claude Code, Codex or OpenCode. Deterministic actions are ordinary code: run a command, check test coverage, commit, merge, push. The Runner turns each kind into one common model, so the engine treats them all the same way. A good flow pairs them: agents do the creative work, and deterministic checks keep them honest.</aside>
+</section>

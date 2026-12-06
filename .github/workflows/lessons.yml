@@ -1,0 +1,62 @@
+name: Publish lessons
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/lessons/**"
+      - ".github/workflows/lessons.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble site
+        run: |
+          cp -R docs/lessons _site
+          rm -rf _site/tools _site/*/dist _site/*/*.mp4
+
+      - name: Add lesson videos from the "lessons" Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/media
+          if gh release download lessons --repo "$GITHUB_REPOSITORY" --pattern 'lesson-*.mp4' --dir /tmp/media; then
+            for f in /tmp/media/*.mp4; do
+              name=$(basename "$f")
+              lesson=$(echo "$name" | cut -d- -f1-2)   # lesson-0-...mp4 -> lesson-0
+              if [ -d "_site/$lesson" ]; then cp "$f" "_site/$lesson/$name"; echo "added $lesson/$name"; fi
+            done
+          else
+            echo "No lessons Release yet; publishing slides without videos."
+          fi
+
+      - name: Site index
+        run: |
+          cat > _site/index.html <<'EOF'
+          <!doctype html><meta charset="utf-8"><title>small-graph lessons</title>
+          <meta http-equiv="refresh" content="0; url=lesson-0/">
+          <p><a href="lesson-0/">Lesson 0 · The small factory: core concepts</a></p>
+          EOF
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

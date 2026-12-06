@@ -1,0 +1,13 @@
+<section id="flow">
+<p class="eyebrow">Definition</p>
+<h2>Flow, Step, Action</h2>
+<div class="row">
+<table class="terms grow">
+<tr><td>Flow</td><td>A reusable graph that defines a process. Flows can contain Flows.</td></tr>
+<tr><td>Step</td><td>A node in the graph: which Action, its settings, its place.</td></tr>
+<tr><td>Action</td><td>A reusable capability that a Step invokes.</td></tr>
+</table>
+<p class="code" style="width:760px"><span class="c"># flows/code-change-v1.yaml</span><br><span class="k">name:</span> code-change-v1<br><span class="k">steps:</span><br>&nbsp;&nbsp;- <span class="k">action:</span> <span class="s">/write-tests</span><br>&nbsp;&nbsp;- <span class="k">action:</span> <span class="s">/pass-tests</span><br>&nbsp;&nbsp;- <span class="k">action:</span> CheckTests<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="k">min_line_rate:</span> 0.80<br>&nbsp;&nbsp;- <span class="k">action:</span> <span class="s">/verify</span></p>
+</div>
+<aside>A Flow is a reusable graph that defines a process. Each node is a Step. A Step names an Action, which is a reusable capability, along with its settings. Here is the first Flow small graph shipped: write tests, pass tests, check the tests, and verify. Four steps, stored as plain YAML.</aside>
+</section>

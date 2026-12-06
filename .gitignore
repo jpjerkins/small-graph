@@ -4,3 +4,7 @@ obj/
 .small-graph-coverage/
 TestResults/
 coverage/
+
+# Lesson build outputs (videos live in the "lessons" GitHub Release)
+docs/lessons/*/dist/
+docs/lessons/*/*.mp4

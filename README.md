@@ -158,3 +158,4 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 - [docs/cli.md](docs/cli.md): full reference for schemas, the Journal, the coverage threshold, the harness invocation and limitations
 - [docs/ubiquitous-language.md](docs/ubiquitous-language.md): vocabulary (Flow, Run, Job, Runner, Outcome, …)
 - [docs/roadmap.md](docs/roadmap.md): scope and what may come next
+- [docs/lessons/](docs/lessons/): teaching material for the factory-engineering and graph-engineering tracks, starting with [Lesson 0 · core concepts](docs/lessons/lesson-0/)

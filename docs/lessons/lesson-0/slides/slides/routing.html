@@ -1,0 +1,31 @@
+<section id="routing">
+<p class="eyebrow">The graph</p>
+<h2>Routing and bounded recovery</h2>
+<svg aria-label="code-change-v4 main path with a recovery branch: when tests fail, diagnose; a test defect goes to repair tests and CheckRed, then returns to implement" width="1664" height="420" viewBox="0 0 1664 420" style="animation-delay:.24s">
+<g font-family="Space Grotesk, Arial, sans-serif" font-size="28" font-weight="600" text-anchor="middle">
+<rect x="0" y="20" width="230" height="84" rx="14" fill="#FFFDF8" stroke="#DCD6C9" stroke-width="2"/><text x="115" y="72" fill="#16212F">/write-tests</text>
+<rect x="286" y="20" width="230" height="84" rx="14" fill="#FFFDF8" stroke="#DCD6C9" stroke-width="2"/><text x="401" y="72" fill="#16212F">Commit RED</text>
+<rect x="572" y="20" width="230" height="84" rx="14" fill="#FFFDF8" stroke="#F0B44C" stroke-width="4"/><text x="687" y="72" fill="#16212F">implement</text>
+<rect x="858" y="20" width="230" height="84" rx="14" fill="#FFFDF8" stroke="#DCD6C9" stroke-width="2"/><text x="973" y="72" fill="#16212F">CheckTests</text>
+<rect x="1144" y="20" width="230" height="84" rx="14" fill="#FFFDF8" stroke="#DCD6C9" stroke-width="2"/><text x="1259" y="72" fill="#16212F">/verify</text>
+<rect x="1430" y="20" width="234" height="84" rx="14" fill="#1F6F6A"/><text x="1547" y="72" fill="#F5F3EE">publish</text>
+<rect x="950" y="300" width="280" height="84" rx="14" fill="#13202F"/><text x="1090" y="352" fill="#F5F3EE">/diagnose</text>
+<rect x="420" y="300" width="400" height="84" rx="14" fill="#13202F"/><text x="620" y="352" fill="#F5F3EE">/repair-tests + CheckRed</text>
+</g>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#96550A"/></marker></defs>
+<g stroke="#96550A" stroke-width="4" fill="none" marker-end="url(#ah)">
+<path d="M230 62 H282"/><path d="M516 62 H568"/><path d="M802 62 H854"/><path d="M1088 62 H1140"/><path d="M1374 62 H1426"/>
+<path d="M973 104 V292" stroke-dasharray="10 8"/>
+<path d="M950 342 H828" stroke-dasharray="10 8"/>
+<path d="M687 300 V112" stroke-dasharray="10 8"/>
+</g>
+<g font-family="Inter, Arial, sans-serif" font-size="24" fill="#4A5568">
+<text x="990" y="200">fail: test_command_failed</text>
+<text x="889" y="290" text-anchor="middle">test_defect</text>
+<text x="667" y="200" text-anchor="end">return_to: implement</text>
+<text x="1250" y="352">max_attempts: 2</text>
+</g>
+</svg>
+<p class="lede">A <span class="mono">policy</span> file of rules matches action, step id, Outcome and reason, then names a recovery path. Every path has <span class="mono">max_attempts</span>, so the graph always ends.</p>
+<aside>So far the flow is a straight line. Real processes need branches. In later flows, a Step can route its outcome. A policy file holds rules that match an action, a step, an outcome and a reason, and each rule names a recovery path. A recovery path is a short sub flow with a limit on attempts, and it can return to an earlier step. For example: if tests fail, diagnose. If the diagnosis finds a bad test, repair the test, prove it still fails for the right reason, and return to implementation. Every loop is bounded, so the graph always ends.</aside>
+</section>

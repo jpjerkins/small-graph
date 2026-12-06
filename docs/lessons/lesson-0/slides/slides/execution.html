@@ -1,0 +1,18 @@
+<section id="execution" class="dark">
+<p class="eyebrow">Execution</p>
+<h2>Run, Job, Attempt</h2>
+<div class="chain" style="margin-top:24px">
+<div class="node">Project<span class="sub">why</span></div>
+<p class="arrow">→</p>
+<div class="node">Run<span class="sub">one invocation of a Flow</span></div>
+<p class="arrow">→</p>
+<div class="node">Job<span class="sub">one activation of a Step</span></div>
+<p class="arrow">→</p>
+<div class="node hl">Attempt<span class="sub">one try at a Job</span></div>
+</div>
+<div class="cards two" style="margin-top:16px">
+<div class="card"><h3>Loop back to a Step?</h3><p class="body">That is a new Job.</p></div>
+<div class="card"><h3>Retry the same Job?</h3><p class="body">That is a new Attempt. The Job keeps its identity.</p></div>
+</div>
+<aside>Now the execution side. A Run is one invocation of a Flow with specific inputs. A Job is one activation of a Step within that Run. If the graph comes back to the same Step, that is a new Job. An Attempt is one try at a Job. A retry is a new Attempt, but the same Job.</aside>
+</section>

@@ -1,0 +1,13 @@
+<section id="evidence">
+<p class="eyebrow">Evidence</p>
+<h2>Artifacts and the Journal</h2>
+<div class="row">
+<table class="terms grow">
+<tr><td>Artifact</td><td>Any addressable piece of information work uses or makes: Intent, code, tests, findings, reports.</td></tr>
+<tr><td>Journal</td><td>Append-only event log. Enough on its own to explain a Run.</td></tr>
+<tr><td>Habit</td><td>When a Run fails, read the evidence. Start at <span class="mono">run.yaml</span>, then the failing Job’s <span class="mono">result.md</span>.</td></tr>
+</table>
+<p class="code" style="width:700px">.small-graph/runs/&lt;run-id&gt;/<br>&nbsp;&nbsp;<span class="s">run.yaml</span><br>&nbsp;&nbsp;<span class="s">journal.jsonl</span><br>&nbsp;&nbsp;intent.md<br>&nbsp;&nbsp;jobs/&lt;n&gt;-&lt;action&gt;/<br>&nbsp;&nbsp;&nbsp;&nbsp;prompt.md<br>&nbsp;&nbsp;&nbsp;&nbsp;harness-output.json<br>&nbsp;&nbsp;&nbsp;&nbsp;<span class="s">result.md</span><br>&nbsp;&nbsp;&nbsp;&nbsp;changes.md</p>
+</div>
+<aside>Work produces evidence. An Artifact is any addressable piece of information that work consumes or produces: the Intent, code, tests, findings, reports. The Journal is an append-only log of events, complete enough to explain a Run on its own. Every Run leaves a folder with the run record, the journal, a copy of the Intent, and each Job's prompt, output and result. When a Run fails, you read the evidence instead of guessing.</aside>
+</section>
