@@ -264,11 +264,13 @@ The core never learns windows, reserves, thresholds, vacations, balance floors, 
   "cost_usd": 0.21, "session_id": "…", "ended": "…" }
 ```
 
+**Deliberately not a subprocess call for reporting:** accounting is advisory, so it should never add latency or failure modes to the hot path. `check` is synchronous and bounded; `report` is best-effort append.
+
 The satellite tails the file; loss is tolerable — the subscription API reading is ground truth, the report exists only for margins ("pass-tests typically spends $0.40; only room for 2 more before reset") and audit. Ordering across Jobs is all that matters.
 
 3. No third contract — the parking state is the core's own, generalized (see C2): `awaiting` with `reason: budget` and `retry_at` replaces today's `awaiting_answers`/`awaiting_approval` special cases.
 
-**Deliberately not a subprocess call for reporting:** accounting is advisory, so it should never add latency or failure modes to the hot path. `check` is synchronous and bounded; `report` is best-effort append.
+**What this does to the pause machinery — this is the important part.** You currently have `awaiting_answers` and `awaiting_approval`: two special cases of one concept, "the Run is stopped until an external decision arrives." A budget hold is the same concept with a third payload. Don't add a third pause path; *collapse* the three into one waiting state with a reason and optional `retry_at`. `small-graph resume` re-asks: satellite says admit → continue; hold → stay parked and exit 0 with the reason; deny → surfaces as a failed/paused run needing you. That deletes code as it adds capability, which is the right direction of travel.
 
 **Keeping it optional:** the core carries one config key (a `budget:` executable path on the Flow, or `SMALL_GRAPH_BUDGET_HOOK`), the three tiny JSON shapes, the generalized waiting state, and journal events (`budget.held` / `budget.resumed`) — roughly 150 lines. Absent the key, behavior is byte-identical to today, and the teaching Flow never mentions it. The satellite is the existing `capacity-check` grown up: same readers, same TOML policy, now with a `--hook` mode beside `--check` — one binary, two verbs, outside the factory. As with lessons versus the repo, the *absence* of the satellite must degrade the feature, never the Run.
 
@@ -305,7 +307,7 @@ The asymmetry is explicit: **absence means permissive; presence means fail-close
 
 So "collapse the three into one awaiting payload" would have produced an anemic struct with mostly-null fields. What is genuinely shared is one level up, at the run-state machine: **a parked Run with a reason, persisted, journaled, and re-decided on `resume`.** The honest model is one concept — "the Run is waiting on an external decision" — with a discriminated `waiting_on` payload (`agent_answers | human_approval | policy`), exactly as `JobResult` is one type with variants. The resume path dispatches on the discriminant. Note the prompt distinction: a yield resume *restarts a Job* (Attempt + 1, digest check, handoff); a gate resume *re-opens a gate* (no Attempt; fresh Job start; nothing to verify). Two payloads, one parked-state concept, one `resume` entry point — and the gate class is the *simpler* one, so approval and budget both fit it. If budget admission is "an implicit `AwaitApproval`-like gate before agentic steps, parameterized by a policy command," the implementation can reuse the pause path rather than fork it.
 
-**Response, on generic, multi-configurable hooks:** this is a good instinct, and the way to get it without inventing a plugin system is to port the ports-and-adapters insight directly: **the core defines narrow ports and their data contracts; adapters implement them; the core depends on nothing from adapters.**
+**Response, on generic, multi-configurable hooks:** this is a good instinct, and the way to get it without inventing a plugin system is to port the ports-and-adapters insight directly: **the core defines narrow ports and their data contracts; adapters implement them; the core depends on nothing from adapters.** Your examples generalize, so let me design the discipline rather than each hook.
 
 1. **Name hook points after core concepts, not implementations.** `before_agentic_job_start` is perfect — it mentions a Step kind, not "capacity" or "subscription". `on_job_end` is the candidate for open-loops-as-hook. `before_merge` would let approval gates become hooks later (symmetry — don't do it reflexively).
 2. **Contracts contain only core vocabulary.** Input sketch:
