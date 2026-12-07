@@ -216,3 +216,124 @@ A useful smell test: if a learner can't fault the behavior by reading one file a
 **One process note, since it was named:** "stopped designing hands-on" is the actual root cause — not the lack of an extras mechanism. Whichever boundary is drawn, give it teeth the way the architecture already has teeth: an architecture test that fails if core gains a dependency or folder outside an allowlist; a concept-budget rule (new concept ⇒ ADR + a deletion) applied to the owner's feature impulses, not just the factory's; and a recurring "is this still one sentence?" test on every named concept. That catches drift at the moment it starts, which is the only cheap time to catch it — and it is the same discipline that made the kernel good in the first place.
 
 None of this commits anyone to anything today. Sequencing suggestion: (1) docs truth pass + RulesEngine removal + flow consolidation; (2) draw the extras seam and move capacity-check and loops behind it; (3) tag the teaching snapshot and rewire the lessons to it; (4) stop — and let option 1 remain available rather than taken preemptively.
+
+---
+
+## Appendix C: data contracts — budgets, satellites, and hooks
+
+*Discussion continued 2026-12-06: from the fork question into the design of an enforcement seam. The owner's questions are preserved as stated, followed by the answers.*
+
+### C1. The question — managing and enforcing subscription budgets, with the satellite optional
+
+> One more question about "data contracts" instead of versioned interfaces: The need I would love to have is a way for the system to manage and enforce subscription limit usage budget "policies". That means not only having the ability to do a capacity check, but also having the system know when it needs to pause work until limits get reset, or knowing to move work from a limit-constrained agent to another one that isn't close to its limits.
+>
+> How would you design such data contracts in a way that keeps the satellite process for constraint checking and budget enforcement optional?
+
+**Response:** Both the capacity readers and the policy currently live in-tree (see finding 4). If budgets are to be manageable and enforceable, the enforcement logic should be a satellite process — queryable and optional — rather than compiled into the core. The answer falls out of one observation about the existing codebase: **the core already talks to everything through subprocesses and JSON** — `git`, `/bin/sh -c`, `claude -p --json-schema`. Nothing about an enforcement satellite wants or needs an assembly reference. The contract should be the same shape trusted everywhere else: argv in, JSON out, exit code says coarse verdict, schema says the rest.
+
+**The key move: the core asks one question, the satellite owns every answer to it.**
+
+The core never learns windows, reserves, thresholds, vacations, balance floors, or how a reading is taken. It asks, before each Job starts: "now?" It accepts: admit, hold (until when?), deny. Everything else — parsing API responses, applying TOML, deciding margins — lives in the satellite. If the satellite were ripped out tomorrow, the core asks nobody and runs.
+
+**Three contracts — the entire surface:**
+
+1. `check` (core → satellite, before an agentic Job starts), with `verdict` (satellite → core) in reply:
+
+```jsonc
+// check: stdin or argv — core vocabulary only
+{ "v": 1, "run_id": "20261206T…", "job_id": "2-pass-tests-v2",
+  "step": "/pass-tests-v2", "agent": "claude", "model": null,
+  "est_cost_usd": null }               // optional, if you ever guess it
+
+// verdict: stdout
+{ "v": 1, "verdict": "admit" }          // proceed
+{ "v": 1, "verdict": "hold",
+  "reason": "7d 96% of 93% allowed; resets in 2d 4h",
+  "retry_at": "2026-12-08T18:00:00Z" }  // park the Run, say when
+{ "v": 1, "verdict": "deny",
+  "reason": "balance $4.10 below floor $5.00" }  // needs the human
+{ "v": 1, "verdict": "admit",
+  "agent": "codex",                     // optional routing hint
+  "reason": "claude at 91% 5h, codex at 34%" }
+```
+
+2. `report` (core → satellite, after every agentic Job): append-only JSONL, fire-and-forget —
+
+```jsonc
+{ "v": 1, "run_id": "…", "job_id": "…", "agent": "claude",
+  "cost_usd": 0.21, "session_id": "…", "ended": "…" }
+```
+
+The satellite tails the file; loss is tolerable — the subscription API reading is ground truth, the report exists only for margins ("pass-tests typically spends $0.40; only room for 2 more before reset") and audit. Ordering across Jobs is all that matters.
+
+3. No third contract — the parking state is the core's own, generalized (see C2): `awaiting` with `reason: budget` and `retry_at` replaces today's `awaiting_answers`/`awaiting_approval` special cases.
+
+**Deliberately not a subprocess call for reporting:** accounting is advisory, so it should never add latency or failure modes to the hot path. `check` is synchronous and bounded; `report` is best-effort append.
+
+**Keeping it optional:** the core carries one config key (a `budget:` executable path on the Flow, or `SMALL_GRAPH_BUDGET_HOOK`), the three tiny JSON shapes, the generalized waiting state, and journal events (`budget.held` / `budget.resumed`) — roughly 150 lines. Absent the key, behavior is byte-identical to today, and the teaching Flow never mentions it. The satellite is the existing `capacity-check` grown up: same readers, same TOML policy, now with a `--hook` mode beside `--check` — one binary, two verbs, outside the factory. As with lessons versus the repo, the *absence* of the satellite must degrade the feature, never the Run.
+
+**Failure semantics — the contract's character:**
+
+| Satellite state | Behavior | Why |
+|---|---|---|
+| No hook configured | No enforcement, zero overhead | Optionality of the whole feature |
+| Hook configured, binary missing | Hold + loud error, never spend | A gate that fails must not wave work through |
+| Hook errors / times out (10s) | Hold with reason, park | Consistent with today's "policy unusable → HOLD" |
+| Malformed verdict JSON | Hold + loud error | Never guess an admission |
+| Valid verdict | Obey it | The contract is the contract |
+
+The asymmetry is explicit: **absence means permissive; presence means fail-closed.** For a teaching artifact the default is permissive; for an owner who opted into enforcement, presence is binding. Document this or someone will expect the other default.
+
+**Honest limits:** enforcement happens at **Job boundaries only** — an in-flight agent cannot be yanked, "pause until reset" means the Run parks before the next Job and someone (human, cron, later the milestone-3 worker) runs `resume` after `retry_at`. Routing via `verdict.agent` implies the core actually honors the hint, which conflicts with "one default harness" — gate first, route second. Margins in the TOML are always the real enforcement; the verdict is their readout, and the core must never annotate or second-guess the arithmetic.
+
+**Where this lands:** this is Milestone 3.7 designed properly, and it suggests the open screen question — "is the enforcement a satellite, or is capacity just your own Foreman?" — may have a third answer: it is the same shape as the approval gate, automated by a clock instead of a human. One waiting concept, three decision sources (you, the questions you asked, your budget) — if that lands cleanly, it will be the strongest evidence yet that the kernel absorbed "budget enforcement" without new concepts, which is the founding principle.
+
+**Before building:** (a) settle routing vs. gating — it changes the verdict schema's meaning; (b) the cron/worker resumption story — "parked until limits reset" with only human `resume` is a feature with a manual step hiding in it.
+
+### C2. The follow-up — is a pre-Job budget hold really the same mechanism as an answers/approval pause?
+
+> Questions about your response:
+>
+> - `awaiting_answers` and `awaiting_approval` are both examples where the agent ran and specifically asked for something. `awaiting_budget` (or `awaiting_job_start_clearance` - see below) is triggered by something before the job ever starts - no handoff file involved. Curious if you'd still say that's the same mechanism. At a minimum, the "restart prompt" would need to contain different instructions simply due to the lack of handoff file... but that could be handled.
+> - Curious your thoughts about keeping the suggested hook more generic, and the possibility open for multiple such hooks to be configured. Something like "before_agentic_job_start" or similar, with return structure including not only the three values you suggest on "when/whether" to start the job, but perhaps returning that for each supported agent, or recommending which configured agent to start the job with. I'm not married to this hook concept or this contract, but I rather like taking the dependency direction guidance from "ports and adapters architecture", and keeping the hooks grounded in concepts from the core only, and not including any concepts from optional hook implementations. Obviously, if multiple such hooks could be configured, I would think the semantics of the hook should be such that having multiple of them configured at the same time shouldn't cause hard logic problems for any possible combination of responses from the various configured hooks of that type. This design might also turn handling of "open loops" into another kind of hook call, and there are probably other possible hooks the core could expose.
+
+**Response, on the pause-mechanism question:** Not the same *payload*, and the objector named the precise reason. The clean carve:
+
+- **Yield waits** (`needs_answers`): produced by a Job, mid-flight. An Attempt exists, a handoff file exists, a worktree digest is pinned; resume re-invokes the *same* Job with the answers.
+- **Gate waits** (`AwaitApproval` — already gate-shaped — and your budget hold): triggered before the work starts. No Attempt, no handoff, nothing to restart. `AwaitApproval` pauses without any agent involvement; resume re-checks candidate/target and proceeds.
+- The budget hold is a gate with *no Step* — an implicit gate injected at dispatch time when a hook is configured.
+
+So "collapse the three into one awaiting payload" would have produced an anemic struct with mostly-null fields. What is genuinely shared is one level up, at the run-state machine: **a parked Run with a reason, persisted, journaled, and re-decided on `resume`.** The honest model is one concept — "the Run is waiting on an external decision" — with a discriminated `waiting_on` payload (`agent_answers | human_approval | policy`), exactly as `JobResult` is one type with variants. The resume path dispatches on the discriminant. Note the prompt distinction: a yield resume *restarts a Job* (Attempt + 1, digest check, handoff); a gate resume *re-opens a gate* (no Attempt; fresh Job start; nothing to verify). Two payloads, one parked-state concept, one `resume` entry point — and the gate class is the *simpler* one, so approval and budget both fit it. If budget admission is "an implicit `AwaitApproval`-like gate before agentic steps, parameterized by a policy command," the implementation can reuse the pause path rather than fork it.
+
+**Response, on generic, multi-configurable hooks:** this is a good instinct, and the way to get it without inventing a plugin system is to port the ports-and-adapters insight directly: **the core defines narrow ports and their data contracts; adapters implement them; the core depends on nothing from adapters.**
+
+1. **Name hook points after core concepts, not implementations.** `before_agentic_job_start` is perfect — it mentions a Step kind, not "capacity" or "subscription". `on_job_end` is the candidate for open-loops-as-hook. `before_merge` would let approval gates become hooks later (symmetry — don't do it reflexively).
+2. **Contracts contain only core vocabulary.** Input sketch:
+
+```jsonc
+{ "v": 1, "point": "before_agentic_job_start",
+  "run": { "id": "…", "intent_sha256": "…" },
+  "job": { "id": "2-pass-tests", "action": "/pass-tests-v2", "attempt": 1,
+           "workspace": "/abs/path" },
+  "agents": [ { "id": "claude" }, { "id": "codex" } ] }   // core concepts only
+```
+
+No "5h window", no "balance floor" — nothing from any implementation. The output is dimensioned per agent (that is how you route around a constrained agent):
+
+```jsonc
+{ "v": 1, "verdicts": { "claude": { "decision": "hold", "retry_at": "…Z",
+                                    "reason": "7d 96%…" },
+                         "codex":  { "decision": "admit" } } }
+```
+
+3. **Composition must be an algebra, or "multiple hooks" is a footgun.** To make totality provable rather than hoped for:
+   - Each hook may **abstain** (omit an agent, or return empty). Abstain is the identity element — it composes neutrally.
+   - Decisions per agent combine as *strictest wins*: `deny > hold > admit > abstain`. Associative, commutative, idempotent; hold's `retry_at` is the max of the holds; reasons concatenate.
+   - **Routing is not a separate vote mechanism.** It falls out of constraints plus a static preference order from Flow/config (`preferred_agents: [claude, codex]`): run on the first admitted agent in preference order. No weights, no agent-selection sub-language. Weighted preferences are the documented extension point — multiplicative weights stay associative and commutative — to be added only when two implementations genuinely compute them.
+   - **Totality:** every combination of hook outputs yields exactly one defined result — admit on some agent, or park the Run with a journal of every abstain/hold/deny and each hook's reason. **Order-independence** falls out of the combination being associative and commutative. **Fail-closed** on error/timeout/garbage — but the on-error policy lives in *core config*, not the hook's own say-so; adapters never assert how they are trusted.
+   - **Purity:** hooks observe and opine; they never write. cwd must not be the workspace (or hooks are spawned read-only), or a buggy governor corrupts the confined-repair model. Timeout (~10s), captured output, one journal event per hook call (`hook.called`, `point`, `hook`, `verdicts`, `took_ms`) — debuggability is part of the contract.
+4. **Don't build hook #2 until hook #1 has a user.** Open loops as an `on_job_end` policy ("when a job fails, record/notify/block retry until acknowledged") shadows what `loop.closed` does today, but designing both points up front recreates surface ahead of evidence. Build `before_agentic_job_start`, live with it, let the second point promote itself by demonstrated need.
+5. **One boundary worth stating:** hooks are *governance*, not *process*. A hook is a one-shot, side-effect-free decision — not a place to run agents or gather information, or you have built a second, invisible, unjournaled Flow inside the hooks and the outer Flow stops meaning anything. If a governance decision needs steps, investigation, or another agent, that belongs in the Flow. Hooks answer, in seconds: "may this happen, and on whom?"
+6. **Hooks and the teaching artifact coexist** only because hooks are absent-by-default: a Flow with no hook config never spawns one; Lesson 0 doesn't mention them. Same rule as everywhere else — optional machinery may exist in the binary but never in the critical path of the default experience.
+
+The honest summary: generic, core-grounded, multi-configurable hooks are strictly better than a bespoke "budget satellite," provided the vocabulary is restricted (abstain/deny/hold/admit, per agent) and the combination rule is fixed (strictest wins; config preference order) so the algebra is closed under every combination. The moment hooks can say "let me run something first," or weights are competing, closure dies and you are shopping for complexity you did not want. Design the lattice small, and it holds everything.
