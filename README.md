@@ -2,7 +2,7 @@
 
 A small, foreground CLI that takes an agreed **Intent** and autonomously produces a software change verified against it, or records enough evidence to explain why it could not.
 
-It runs a sequential **Flow** of Jobs against a workspace:
+The first teaching Flow, `code-change-v1`, runs four Jobs in sequence against a workspace:
 
 | # | Action | Runner | Does |
 | --- | --- | --- | --- |
@@ -11,7 +11,7 @@ It runs a sequential **Flow** of Jobs against a workspace:
 | 3 | `CheckTests` | deterministic | Run the tests independently and require ≥ 80% line coverage |
 | 4 | `/verify` | agentic | Compare the change with the Intent, requirement by requirement |
 
-A `pass` advances the Run; anything else ends it, with evidence. There are no retries or repair loops.
+In this Flow, a completed Job with Outcome `pass` advances the Run. An Outcome of `fail` ends it with evidence. The [code-change learning sequence](docs/teaching-goal.md#code-change-learning-sequence) adds publication, worktree isolation, and recovery in that order.
 
 ## Requirements
 
@@ -41,7 +41,7 @@ ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
 The workspace is the project the factory changes. Before a Run:
 
 - **.NET only.** The shipped Flow's `CheckTests` runs `dotnet test --collect:"XPlat Code Coverage"` and requires 80% line coverage, so the workspace needs a .NET solution whose test project references `coverlet.collector`. For another stack, copy `flows/code-change-v1.yaml` and change `command` and `coverage_dir` (see [docs/cli.md](docs/cli.md#flow-schema)).
-- **Commit or stash your own changes.** The Run edits the workspace directly. A clean tree keeps the agents' changes easy to review and to revert.
+- **Commit or stash your own changes.** A clean tree makes changes from Flows that edit the checkout directly easier to review and revert. `code-change-v4` starts its worktree from the committed default branch, so commit any inputs its Jobs need before starting the Run.
 - **Gitignore the Run records.** Add `.small-graph/` to the workspace's `.gitignore`, or keep Run records elsewhere with `--runs-dir`.
 
 ## Use it from a Claude Code session
@@ -50,12 +50,21 @@ The workspace is the project the factory changes. Before a Run:
    - Claude reads the project, questions the goal until every requirement is testable, and shows you a draft.
    - Nothing is written until you clearly agree.
    - The Intent is saved to `~/dev/intents/<slug>.md`. A later change becomes `<slug>-r2.md` and never overwrites the agreed version.
-2. **Run the factory.** Run `/factory-run ~/dev/intents/<slug>.md`.
+2. **Run the factory.** Run `/factory-run ~/dev/intents/<slug>.md`. This defaults to `code-change-v1`.
    - Claude checks the workspace, warns about uncommitted changes or unignored Run records, and starts the Run in the background.
    - The Run starts real Claude Code sessions, and they cost money.
 3. **Read the result.** When the Run ends, Claude reports each Job's result, the total cost and the changed files.
-   - On a failure, it explains the cause from the evidence.
-   - It does not fix or rerun anything itself. You choose the next step: revise the Intent with `/intent`, fix the workspace, or run again.
+   - Check the Run status. It can complete, stop with a failure, or pause for answers or approval. See the [CLI reference](docs/cli.md) for how to continue a paused Run.
+
+### Work a small-graph roadmap slice
+
+Run `/intent` from the small-graph checkout and name the implementation slice from the [roadmap](docs/roadmap.md). Once you agree on the Intent, pass its saved path and select `code-change-v4`.
+
+```text
+/factory-run ~/dev/intents/<slug>.md --flow ~/dev/small-graph/flows/code-change-v4.yaml
+```
+
+Run from the default branch. On the happy path v4 merges and pushes automatically. If the Run reaches publication after recovery, it pauses for approval first. After the slice is complete, mark it **Done** in the roadmap and record the Run ID or commit under **Evidence**.
 
 ## Use it from the shell
 
@@ -71,7 +80,7 @@ The Run prints one line per Job and exits with a code:
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | Every Job passed; the change is verified against the Intent |
+| `0` | The Run completed successfully or paused for answers or approval. Check the Run status. |
 | `1` | A Job completed with Outcome `fail` (failing tests, low coverage, or `/verify` found an unmet requirement) |
 | `2` | Runner failure: the agent crashed, timed out, or returned no valid result, or the Intent was modified |
 | `3` | Invalid input; no Run was created |
@@ -148,14 +157,18 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 
 ## Layout
 
-- `src/SmallFactory/`: the CLI, Flow Engine and Runners (all Claude Code details are in `AgenticRunner`)
-- `tests/SmallFactory.Tests/`: tests against fake harnesses (hermetic; they never call the real `claude`)
-- `flows/code-change-v1.yaml` and `flows/actions/*.md`: the Flow and the prompts sent to the agent
+- `src/SmallFactory/`: the CLI and the agentic and deterministic Runners
+- `src/SmallFactory.Application/`: the Flow engine and application operations
+- `src/SmallFactory.Domain/`: the execution types and domain rules
+- `src/SmallFactory.Infrastructure/`: Git, storage, and agent harness adapters
+- `tests/`: tests for the CLI and each layer, using fake harnesses in place of real agents
+- `flows/code-change-v1.yaml` through `flows/code-change-v4.yaml` and `flows/actions/*.md`: the teaching Flows and the prompts sent to the agent
 - `samples/`: the demo workspace and Intent, and `recovery/` (finishing a failed Run with a tail Flow)
 
 ## Docs
 
 - [docs/cli.md](docs/cli.md): full reference for schemas, the Journal, the coverage threshold, the harness invocation and limitations
 - [docs/ubiquitous-language.md](docs/ubiquitous-language.md): vocabulary (Flow, Run, Job, Runner, Outcome, …)
+- [docs/teaching-goal.md](docs/teaching-goal.md): the progression of runnable Flow examples and how to maintain it
 - [docs/roadmap.md](docs/roadmap.md): scope and what may come next
 - [docs/lessons/](docs/lessons/): teaching material for the factory-engineering and graph-engineering tracks, starting with [Lesson 0 · core concepts](docs/lessons/lesson-0/)
