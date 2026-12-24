@@ -1,5 +1,6 @@
 bin/
 obj/
+.obsidian/
 .small-graph/
 .small-graph-coverage/
 TestResults/
