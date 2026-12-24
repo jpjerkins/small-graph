@@ -121,7 +121,9 @@ steps:
 | `coverage_dir` | `CheckTests`, required | Workspace-relative directory searched (recursively) for `*.cobertura.xml`. Deleted before the command runs, so a stale report can never pass. |
 | `min_line_rate` | `CheckTests`, required | 0 to 1. |
 
-Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `CheckRed`, `CheckTestInventory`, `CheckCommand`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree` and `AwaitApproval` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` may appear only once in the main steps. Step `id`s are unique across the main steps and recovery paths. When an Action is routed by more than one step (steps with `route_on`, main and recovery counted together), each of those steps needs an `id`. The `policy` file must parse as a RulesEngine workflow array, and a rule that names such an Action (`action == "X"` in its `Expression`) must also match on id (`id ==`). Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3). Execution is a sequential list: a Job completed with Outcome `pass` advances; anything else ends the Run. There are no loops and no retries.
+Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `CheckRed`, `CheckTestInventory`, `CheckCommand`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree` and `AwaitApproval` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` may appear only once in the main steps. Step `id`s are unique across the main steps and recovery paths. When an Action is routed by more than one step (steps with `route_on`, main and recovery counted together), each of those steps needs an `id`. The `policy` file must parse as a RulesEngine workflow array, and a rule that names such an Action (`action == "X"` in its `Expression`) must also match on id (`id ==`). Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3).
+
+In the v1 example, Outcome `pass` advances the Run and `fail` ends it. A Flow with recovery can route selected Outcomes to a bounded recovery path.
 
 ## Run directory
 
@@ -258,7 +260,7 @@ Runs `git merge --no-ff --no-edit <run id>` in the original workspace; `pass` in
 
 In the original workspace runs `git worktree remove <path>` and then `git branch -d <run id>` (never `--force` or `-D`). `fail` when the worktree has uncommitted changes or the branch is not merged; what is left is kept. A failed or interrupted Run is never cleaned up automatically.
 
-Shipped Flows: `code-change-v2` ends `Commit`, `Push`. `code-change-v3` works in a worktree: `MoveToWorktree`, `/write-tests`, `/pass-tests`, `CheckTests`, `/verify`, `Commit`, `MergeToMain`, `Push`, `CleanUpWorktree`.
+In the [code-change learning sequence](teaching-goal.md#code-change-learning-sequence), `code-change-v2` adds `Commit` and `Push`, and `code-change-v3` adds worktree isolation, merge, and cleanup. `code-change-v4` builds on those Steps with recovery and conditional approval.
 
 ## Harness: Claude Code
 
@@ -300,7 +302,7 @@ Runs are recorded under `.small-graph/runs` in the current directory. Note that 
 
 ## Limitations
 
-- One harness (Claude Code), sequential Jobs, no retries and no repair loop. A negative Outcome ends the Run.
+- Jobs run sequentially, including those on a recovery path.
 - A hard `SIGKILL` of the factory process leaves `run.yaml` saying `running`; the Journal is then the evidence of how far it got.
 - `--permission-mode acceptEdits` plus the `Bash` allow-list means the agent can run **arbitrary shell commands** in the workspace and edit files there. Only point the factory at workspaces you are willing to let an agent modify. Nothing sandboxes the agent from the rest of the machine.
 - Change tracking uses a hardcoded ignore list (see above); edits inside ignored directories are invisible to `changes.md`.

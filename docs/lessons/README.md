@@ -5,6 +5,8 @@ small-graph is also a teaching repo. Lessons follow two tracks that share one vo
 - **Factory engineering:** the machine. How the engine runs Jobs, how Runners wrap agents, how the Journal and run store work, and how resources are governed.
 - **Graph engineering:** what runs on the machine. Writing Intents and Action prompts, composing Flows, and designing routing policies and recovery paths.
 
+The runnable code-change Flows build from verification to publication, worktree isolation, and recovery. See the [teaching goal](../teaching-goal.md) for what each example introduces and how the sequence evolves.
+
 Slides site: <https://jpjerkins.github.io/small-graph/>
 
 | # | Lesson | Track | Slides | Video |
