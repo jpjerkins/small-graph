@@ -4,6 +4,8 @@
 
 A generic "work factory" that provides maximum expressiveness with minimum concept count. Should therefore feel and be *simple* - that mythic quality where it feels right, is easy to use, and quick to explain. This makes simple-graph both easy to reason about and use, but also makes it a great teaching example of factory and graph engineering concepts.
 
+Keep the runnable code-change examples current as the factory evolves. Their order and purpose are described in the [teaching goal](teaching-goal.md).
+
 ## Milestone 1 · The factory improves itself — Done
 
 Build the smallest factory capable of making a **verified improvement to itself**. Given an agreed Intent and a Flow, small-graph can produce a tested, verified change to its own code or leave clear evidence of where it stopped.
@@ -18,11 +20,11 @@ A few MacBook Runs show what that made possible:
 
 Small-graph used its own Flows to put Domain, Application, and Infrastructure into separate projects with compiler-enforced dependency direction. Run `20261205T051335Z-deea` removed the temporary migration checks and kept the assembly-reference guards. The agent port subsequently supported Claude Code, OpenCode, and Codex behind the same runner. The original slice history is available with `git show 9bc529a:docs/onion-migration.md`.
 
-## Milestone 3 · Submit work and walk away — Next
+## Milestone 3 · Durable, outcome-driven execution — Next
 
-Submit work, walk away, and return to a verified result or a specific decision that needs you. While work is running or waiting for your input, do a **drive-by ask** and know it has been captured. Each ask should be easy to find again, with a clear indication of whether it needs clarification, is queued, is running, is waiting on something, or has a result.
+A code-change Run can recover from a failed verification, pause when repair needs an answer, survive process loss, resume the repair, and retry verification. The operator can see what happened, what still needs a decision, and what to do next.
 
-A short ask can be saved for clarification. Work with an agreed Intent and selected Flow can be queued for execution. One worker is enough to prove the experience. A Run waiting for an answer, approval, or available budget yields the worker so other eligible work can make progress.
+Use [code-change-v4](../flows/code-change-v4.yaml) as the migration target from the first slice. Its recovery paths can send work back to earlier stages, and a recovered candidate needs approval before publication. Preserve both behaviors under the [execution model](small-graph-execution-model.md) adopted in [LADR-001](%20LADRs/LADR-001-outcome-driven-execution.md).
 
 ### Slices
 
@@ -30,49 +32,64 @@ Update each row with its status and evidence as it lands. Use a Run ID or commit
 
 | # | Slice | Done when | Status | Evidence |
 | --- | --- | --- | --- | --- |
-| 3.1 | Resume at a Job boundary | After process loss between Jobs, an explicit restart continues the same Run from its recorded position. Prove it on the main path and inside recovery. Pin the execution inputs that determine what runs next, including the Flow, policy, prompts, and harness selection. Give continuation one authoritative persisted record. | Planned | — |
-| 3.2 | Recover an in-flight Job | After process loss during a Job, the factory records what it can establish and preserves the candidate. Reconcile side effects such as a commit, merge, push, or cleanup before allowing a retry. Surface uncertain effects and their evidence for review. | Planned | — |
-| 3.3 | Use the same continuation for waits | Question answers and approvals use the same continuation path. Preserve recovery counters, confinement checks, candidate and target validation, and the current approval policy. Prove that a restart around a wait preserves the decision and that approval can't replay publication. | Planned | — |
-| 3.4 | Share execution with the CLI | Move built-in Action implementations behind a library entry point. Extract the application operations the dispatcher needs and return structured state and results. Keep flags, text formatting, and exit codes in the CLI. Share proposal and recovery guidance when a second caller needs them. | Planned | — |
-| 3.5 | Accept drive-by asks | From a second CLI session, capture a short ask or enqueue an agreed Intent and Flow while another Run is active. Return a durable reference immediately and show what's queued or needs clarification after restart. | Planned | — |
-| 3.6 | Dispatch ready Jobs | A single worker can claim a ready Job, use the same execution path as the foreground CLI, and yield when a Run waits. Make competing claims safe and reserve exclusive access to the target checkout for publication. Preserve recovery, send-back, questions, and approvals. | Planned | — |
-| 3.7 | Check shared budgets before dispatch | Check the constraint used by the selected agentic Job. Default to one active Job per shared budget. Show why a Job is held, recheck it when appropriate, and allow eligible work on another budget. Record harness, model, budget source, and reported usage per Attempt. | Planned | — |
-| 3.8 | Prove unattended operation | Submit one Run on a real timer and one by hand. Restart the worker with work outstanding. Show that a Run waiting on you doesn't prevent eligible work from advancing and that you can recover the result or decision for each ask. | Planned | — |
+| 3.1 | Settle the execution contract against v4 | Map v4's paths, including send-back, to named Sequences and outcome handlers. Agree on the Action reporting and artifact contracts, valid outcome combinations, policy target resolution, failure and jump behavior across call frames, retry and recursion bounds, and how waits resume. Identify how existing Runs and outstanding dispositions can be handled at cutover. | Planned | — |
+| 3.2 | Move deterministic Actions out of the CLI | Move `DeterministicRunner` and its command, test, RED, test-inventory, Git, and worktree Actions behind a reusable .NET library entry point. The CLI uses the library with the same behavior and evidence, and another .NET host can use it without depending on the CLI executable. Keep argument parsing, console formatting, and exit codes in the CLI. | Planned | — |
+| 3.3 | Run a small Flow durably | The foreground CLI uses shared application operations to run one command Action and one agentic Action from external definitions. Validate their declared outcomes, pin the Flow and transitive Action, policy, prompt, and script definitions along with the selected harness, and keep one authoritative record of the Run's continuation. After process loss between Jobs, an explicit restart continues the same Run. | Planned | — |
+| 3.4 | Route outcomes and resume nested recovery | Resolve matching Step, Flow, and factory handlers in order, then apply the runtime defaults. Prove that a cross-file recovery call can raise a question, suspend, survive process loss, resume the repair from its handoff and answers, return, and retry verification in the same Run. Preserve call frames, outstanding dispositions, recovery bounds, and confinement checks. Confirm the dispositions resolve and their history remains visible. | Planned | — |
+| 3.5 | Preserve approval and recover interrupted Jobs | The happy path publishes without approval. A recovered candidate still needs approval, and a restart preserves the decision and its candidate and target checks. After process loss during a Job, retain the candidate and record what can be established. Reconcile uncertain effects from a commit, merge, push, or cleanup before allowing a retry. Confirm approval cannot replay publication. | Planned | — |
+| 3.6 | Migrate shipped Flows and retire legacy routing | Give existing Actions external definitions and declared outcomes. Dogfood v4 on the new engine, compare YAML footprint, concepts, kernel special cases, and operator intervention, then migrate the other shipped Flows. Keep v1–v4 runnable in teaching order and update their documentation. Retire RulesEngine routing and the old recovery syntax after parity. Preserve actionable Open Loop guidance and check whether cross-run dispositions need independent identity before removing separate storage. | Planned | — |
+
+## Milestone 4 · Submit work and walk away — Planned
+
+Submit work, walk away, and return to a verified result or a specific decision that needs you. While work is running or waiting for your input, do a **drive-by ask** and know it has been captured. Each ask should be easy to find again, with a clear indication of whether it needs clarification, is queued, is running, is waiting on something, or has a result.
+
+A short ask can be saved for clarification. Work with an agreed Intent and selected Flow can be queued for execution. One worker is enough to prove the experience. A Run waiting for an answer, approval, or available budget yields the worker so other eligible work can make progress.
+
+### Slices
+
+| # | Slice | Done when | Status | Evidence |
+| --- | --- | --- | --- | --- |
+| 4.1 | Accept drive-by asks | From a second CLI session, capture a short ask or enqueue an agreed Intent and Flow while another Run is active. Return a durable reference immediately and show what's queued or needs clarification after restart. | Planned | — |
+| 4.2 | Dispatch ready Jobs | A single worker can claim a ready Job, use the same application operations as the foreground CLI, and yield when a Run waits. Return structured state and results. Make competing claims safe and reserve exclusive access to the target checkout for publication. Preserve recovery, send-back, questions, and approvals. | Planned | — |
+| 4.3 | Check shared budgets before dispatch | Check the constraint used by the selected agentic Job. Default to one active Job per shared budget. Show why a Job is held, recheck it when appropriate, and allow eligible work on another budget. Record harness, model, budget source, and reported usage per Attempt. | Planned | — |
+| 4.4 | Prove unattended operation | Submit one Run on a real timer and one by hand. Restart the worker with work outstanding. Show that a Run waiting on you doesn't prevent eligible work from advancing and that you can recover the result or decision for each ask. | Planned | — |
 
 ### How callers share the runtime
 
 ```mermaid
 flowchart TD
-    CLI["CLI today"] --> App["Application operations"]
+    CLI["Foreground CLI"] --> App["Application operations"]
+    Worker["Dispatcher worker"] --> App
     Clients["PWA and OpenClaw later"] --> API["API host"]
     Events["Event Hubs later"] --> Function["Azure Function trigger"]
     Function --> API
     API --> App
     App --> State["Durable Run and queue state"]
-    App --> Engine["Flow engine and job dispatcher"]
+    App --> Engine["Execution runtime"]
     Engine --> State
-    Engine --> Actions["Shared Actions library"]
-    Actions --> Adapters["Git, agent harnesses, and local commands"]
+    Engine --> Definitions["Pinned definitions"]
+    Engine --> Adapters["Action adapters"]
+    Adapters --> Implementations["Shared .NET Actions, commands, and agent harnesses"]
 ```
 
-The CLI can call the application and run Jobs in its own process today. The worker will use those same operations to advance Runs. The PWA, OpenClaw adapter, and example Azure Function submit work or act on Runs through a host. Clients that handle operator decisions can submit answers and approvals through that same boundary. The runtime owns Job dispatch and execution. The boxes describe responsibilities and can share a process.
+The foreground CLI and the dispatcher worker use the same application operations to advance Runs. The runtime resolves pinned definitions and invokes Actions through adapters. The PWA, OpenClaw adapter, and example Azure Function submit work or act on Runs through a host. Clients that handle operator decisions can submit answers and approvals through that same boundary. The boxes describe responsibilities and can share a process.
 
-Compile-in Actions central to small-graph. Keep their implementations reusable by any .NET host that runs Jobs. Add a plugin mechanism when a concrete extension needs one. SolidCraft is a candidate for the first plugin. The lid rack is an earlier, independent experiment using the SolidCraft MCP server directly from an agent.
+Define Actions and their outcomes outside the runtime. Implementations central to small-graph can live in a shared .NET library that hosts can load. Add a plugin mechanism when a concrete extension needs one. SolidCraft is a candidate for the first plugin. The lid rack is an earlier, independent experiment using the SolidCraft MCP server directly from an agent.
 
-### Keep near the work
+## Keep near the work
 
 - Record the decisions about continuation, claims, and Action extensibility in short ADRs as they land. Add a root-level map that points readers and agents to the code and tests for the factory's primitives.
 - Teach Intent drafting to check whether existing primitives can express the change. Record whether a change is reversible and what reversal would take. Use real Runs to decide whether that judgment should drive a publication approval. Keep deployment of a new factory version a separate decision from verification.
 - Pay down the storage seam as durability needs it. Today the run store exposes file paths, raw Journal lines, and XML loading. Revisit typed Run states, YAML validation placement, and filesystem cleanup when the work touches those areas.
-- Keep recovery instructions copyable and grounded in recorded evidence. Bring those same details into an operator inbox when questions, approvals, and Open Loops need a shared view.
+- Keep recovery instructions copyable and grounded in recorded evidence. Share proposal and recovery guidance through application operations when a second caller needs them. Bring those same details into an operator inbox when questions, approvals, and Open Loops need a shared view.
 
 ## Potential later milestones
 
-- **Manual splitting and one Desk.** Link follow-up Runs, each with its own Intent and verification. Start with the [Architecture Desk](architecture-desk.md), give it standing guidance, and let it recommend decisions or splits with evidence. Add Foreman routing and delegated authority as recurring cases earn them.
+- **Manual splitting and one Desk.** Link follow-up Runs, each with its own Intent and verification. Start with the [Architecture Desk](architecture-desk.md), give it standing guidance, and let it recommend decisions or splits with evidence. Add Desk coordination and delegated authority as recurring cases earn them.
 - **Operator PWA.** Submit or capture asks, review evidence, answer questions, and approve from a phone. Explore passkey-based access to Pi-hosted operations, including how interactive access should authorize use of secrets on the Pi.
 - **OpenClaw iOS and other callers.** Use the same application operations through the appropriate host. Explore locked-phone voice separately from the operator inbox. Add event-driven intake when there is a real source of work.
 - **Resource governance.** Use measured usage to add allocations, per-Action harness and model preferences, and fallbacks. Try parallel Jobs within a Run once a Flow has independent work and admission can respect both budget and workspace constraints.
 - **Action plugins and the first CAD Flow.** Use the lid-rack experiment to identify the smallest useful plugin contract. Apply it to a parameterized part with a dimensioned Intent, native design artifact, printable export, and fit checks. Let that trial inform broader MCP configuration.
 - **A learning loop.** Periodically use Journal evidence to propose improvements to Flows or the factory. Scan the code and docs for friction an agent would encounter, and propose a concrete fix with evidence.
-- **Composed Flows and Project coordination.** Reuse nested Flows and automate child Runs when manual splitting exposes recurring dependencies worth tracking.
+- **Run composition and Project coordination.** Coordinate separately tracked Runs and automate child Runs when manual splitting exposes recurring dependencies worth tracking.
 - **Chief of Staff.** Help the operator manage priorities, commitments, delegation, and follow-up once the system can gather and surface dependable evidence about outstanding work.
