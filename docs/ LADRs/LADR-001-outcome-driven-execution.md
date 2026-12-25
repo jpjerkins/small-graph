@@ -1,7 +1,8 @@
 # LADR: Unify durable execution around Action outcomes
 
 **Date:** 2026-12-23  
-**Status:** Accepted architectural direction; implementation pending.
+**Status:** Accepted architectural direction; implementation pending.  
+**Amended:** 2026-12-25, to match the settled [execution contract](../small-graph-execution-model.md). The contract is authoritative for detailed semantics.
 
 ## Context
 
@@ -12,11 +13,11 @@ Small-graph has accumulated separate mechanisms for recovery routing, open loops
 Adopt a durable, outcome-driven procedural execution model:
 
 - A Flow contains named Sequences of Steps. Successful completion normally advances sequentially. Named Sequences are call and jump targets; author-defined Step IDs are unnecessary initially.
-- Externalize deterministic and agentic Actions. Each Action declares its possible `outcomes:` with independent `result: success | fail | undetermined` and `state: complete | resume` dimensions.
-- Steps, Flows, and standing policy files declare handlers under `on:`. Resolve matching handlers in that order, then use safe kernel defaults. Use YAML 1.2-compatible interpretation of `on`.
-- `call` invokes a reusable Sequence with a durable return frame; `goto` transfers control without creating one. Cross-file references do not inherently create child Runs.
-- `then: retry | resume | next | fail` specifies the disposition following successful handler completion (or directly when no call is needed). Retry starts a new attempt; resume continues retained work; next explicitly accepts the outcome and advances; fail ends the execution path unsuccessfully.
-- Journal all observed outcomes and retain unresolved dispositions. Unhandled success/complete advances; unhandled non-success or unfinished work suspends safely.
+- Externalize deterministic and agentic Actions. Each Action declares its possible `outcomes:` with independent `result: success | fail | undetermined` and `state: complete | paused | failed` dimensions. `failed` means execution broke, not that the work's result was negative.
+- Steps, Flow files, and `factory.yaml` declare handlers under `on:`. Resolve matching handlers in that order, then use safe kernel defaults. A called Sequence uses the handlers of its own file, not the caller's. Use YAML 1.2-compatible interpretation of `on`.
+- `call` invokes a reusable Sequence with a durable return frame; `goto` replaces the current Sequence, keeps the caller's return point, and only moves forward. A call returns only on success. Cross-file references do not inherently create child Runs.
+- `then: retry | resume | next | fail` specifies the disposition following successful handler completion (or directly when no call is needed). Retry starts a new attempt; resume continues retained work; next explicitly accepts the outcome and advances; fail ends the whole Run. Retries are limited per Step.
+- Journal all observed outcomes and retain unresolved dispositions. Unhandled success/complete advances; unhandled paused work pauses the Run; any other unhandled outcome halts it. The Run stays alive in both cases, waiting for the operator.
 - The kernel owns execution invariants, not workflow behavior: pinned definitions, execution position, call frames, journaling, ownership, suspension, resumption, and crash uncertainty.
 
 ```yaml
@@ -37,10 +38,10 @@ sequences:
 ```
 
 ```yaml
-# factory-policy.yaml
+# factory.yaml
 on:
   questions-raised:
-    call: recovery.yaml#clarify
+    call: flows/recovery.yaml#clarify
     then: resume
 ```
 
@@ -51,18 +52,18 @@ A single outcome-resolution mechanism subsumes conditional branching, corrective
 ## Consequences
 
 - Retire the general-purpose rules engine for outcome routing in favor of deterministic handler lookup.
-- Deprecate open loops as a separate execution primitive; retain the operator-facing concept and potentially `loops list` as a projection of unresolved dispositions. Remove independent persistence only after establishing whether cross-run deferral, merging, or follow-up requires independent identity.
+- Retire open loops as a separate execution primitive. An open loop is a halted or paused Run, and `loops list` shows those Runs. It has no independent identity or storage. Follow-up work after a Run is failed is a new ask.
 - Share failure handling through ordinary cross-file Sequence calls and policy reuse.
 - Reassess the Foreman as a logical role rather than a required separate routing component. This does not eliminate desk coordination or other orchestration responsibilities.
 - Externalized Actions require validated contracts and trust boundaries. Durable execution requires pinned transitive definitions and explicit treatment of uncertain external side effects; it does not imply exactly-once execution.
-- Migration should demonstrate behavioral equivalence and remove superseded mechanisms rather than maintain competing execution models indefinitely.
+- Express the shipped Flows' scenarios in the new model without preserving their exact semantics or limits. Cut over once, migrate no existing Runs, and remove superseded mechanisms rather than maintain competing execution models.
 
-## Validation and unresolved decisions
+## Validation
 
 Dogfood nested recovery: Verify fails, repair raises questions, clarification suspends, the process loses power, answers arrive, repair resumes, Verify retries, and the Run completes. Confirm that all outstanding dispositions survive and resolve correctly. Measure author-visible concepts, YAML footprint, kernel special cases, and operator intervention against the existing model.
 
-Before implementation, settle failure propagation through call frames, jumps within calls, valid outcome combinations, retry and recursion limits, wake scheduling, Action reporting and artifact contracts, policy path resolution, cross-run dispositions, and migration. Parallel execution is not specified by this decision.
+The contract settles the semantics this decision originally left open. Parallel execution is not specified by this decision.
 
 ## Related design
 
-See `small-graph-execution-model.md` (2026-12-23) for detailed semantics and illustrative YAML. The architecture is accepted as a direction, not a claim that the syntax or runtime has been implemented or validated.
+See the [execution contract](../small-graph-execution-model.md) for detailed semantics and YAML. The architecture is accepted as a direction, not a claim that the syntax or runtime has been implemented or validated.
