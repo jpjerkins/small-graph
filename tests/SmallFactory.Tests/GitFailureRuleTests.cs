@@ -3,22 +3,13 @@ using SmallFactory;
 
 namespace SmallFactory.Tests;
 
-/// <summary>The 7 deterministic git Actions map a <see cref="GitException"/> by one rule.</summary>
+/// <summary>The deterministic Actions that still use git in-process map a <see cref="GitException"/> by one rule.</summary>
 public class GitActionFailureRuleTests
 {
-    private static readonly string[] Actions =
-        ["Commit", "Push", "MoveToWorktree", "MergeToMain", "CleanUpWorktree", "CheckRed", "CheckTestInventory"];
+    private static readonly string[] Actions = ["CheckRed", "CheckTestInventory"];
 
     /// <summary>The start of the git command each Action is made to fail on: one whose non-zero exit is unexpected.</summary>
-    private static string Target(string action) => action switch
-    {
-        "Commit" => "add ",
-        "Push" => "push",
-        "MoveToWorktree" => "worktree add ",
-        "MergeToMain" => "rev-parse --abbrev-ref HEAD",
-        "CleanUpWorktree" => "worktree remove ",
-        _ => "rev-parse --verify",
-    };
+    private const string Target = "rev-parse --verify";
 
     /// <summary>A healthy repository on branch main with nothing yet branched, except for the commands <paramref name="fail"/> answers.</summary>
     private static ScriptedGit Git(Func<string, ProcResult?> fail, TimeSpan delay = default) => new(a =>
@@ -74,13 +65,13 @@ public class GitActionFailureRuleTests
     public async Task GitFailureEndsTheJobByTheOneRule(string action, ProcStatus status)
     {
         using var g = new GitEnv(repo: false);
-        var git = Git(l => !l.StartsWith(Target(action)) ? null
+        var git = Git(l => !l.StartsWith(Target) ? null
             : status == ProcStatus.Exited ? ScriptedGit.Exit(128, "", "fatal: boom\n")
             : ScriptedGit.Status(status, "fatal: boom\n", status == ProcStatus.NotStarted ? "no git here" : null));
 
         var ran = await RunAsync(g, action, git);
 
-        var verb = Target(action).Split(' ')[0];
+        var verb = Target.Split(' ')[0];
         switch (status)
         {
             case ProcStatus.Exited:
@@ -109,11 +100,6 @@ public class GitActionFailureRuleTests
 
     /// <summary>Later failures, in commands whose non-zero exit used to be ignored or reported differently.</summary>
     [Theory]
-    [InlineData("Commit", "diff --cached", 128, "git diff failed (exit 128): fatal: boom")]
-    [InlineData("Commit", "commit ", 1, "git commit failed (exit 1): fatal: boom")]
-    [InlineData("Commit", "rev-parse --short", 128, "git rev-parse failed (exit 128): fatal: boom")]
-    [InlineData("MoveToWorktree", "rev-parse --verify --quiet", 128, "git rev-parse failed (exit 128): fatal: boom")]
-    [InlineData("CleanUpWorktree", "branch -d", 1, "git branch failed (exit 1): fatal: boom")]
     [InlineData("CheckRed", "ls-files", 128, "git ls-files failed (exit 128): fatal: boom")]
     [InlineData("CheckRed", "worktree add ", 128, "git worktree failed (exit 128): fatal: boom")]
     [InlineData("CheckTestInventory", "rev-parse --show-prefix", 129, "git rev-parse failed (exit 129): fatal: boom")]
@@ -133,70 +119,17 @@ public class GitActionFailureRuleTests
     }
 
     [Fact]
-    public async Task MergeConflictKeepsItsMessage()
-    {
-        using var g = new GitEnv(repo: false);
-        var git = Git(l => l.StartsWith("merge --no-ff") ? ScriptedGit.Exit(1, "", "CONFLICT in a.txt\n") : null);
-
-        var ran = await RunAsync(g, "MergeToMain", git);
-
-        Assert.Equal("merge conflict (exit 1); merge aborted: CONFLICT in a.txt", GitEnv.Done(ran.R).Summary);
-        Assert.Equal($"$ git merge --abort", ran.Output.Split('\n').Last(l => l.StartsWith("$ git ")));
-        AssertLogsEveryCommandInOrder(git, ran.Output);
-    }
-
-    [Fact]
-    public async Task FailedMergeAbortIsReportedAsAGitFailure()
-    {
-        using var g = new GitEnv(repo: false);
-        var git = Git(l => l == "merge --abort" ? ScriptedGit.Exit(128, "", "fatal: cannot abort\n")
-            : l.StartsWith("merge ") ? ScriptedGit.Exit(1, "", "CONFLICT\n") : null);
-
-        var ran = await RunAsync(g, "MergeToMain", git);
-
-        var done = GitEnv.Done(ran.R);
-        Assert.Equal(Outcome.Fail, done.Outcome);
-        Assert.Equal("git merge failed (exit 128): fatal: cannot abort", done.Summary);
-        AssertLogsEveryCommandInOrder(git, ran.Output);
-    }
-
-    [Fact]
     public async Task GitCommandsOfOneJobShareTheStepsTimeoutBudget()
     {
         using var g = new GitEnv(repo: false);
         var git = Git(_ => null, TimeSpan.FromMilliseconds(30));
 
-        await RunAsync(g, "Commit", git, TimeSpan.FromMinutes(2));
+        await RunAsync(g, "CheckRed", git, TimeSpan.FromMinutes(2));
 
-        Assert.Equal(5, git.Calls.Count);
-        Assert.True(git.Calls[0].Timeout <= TimeSpan.FromMinutes(2));
-        Assert.All(git.Calls.Zip(git.Calls.Skip(1)), p => Assert.True(p.Second.Timeout < p.First.Timeout, $"{p.First.Timeout} then {p.Second.Timeout}"));
-    }
-
-    // examples, against real git
-
-    [Fact]
-    public async Task PushWithoutUpstream_ReportsGitPushFailed()
-    {
-        using var g = new GitEnv(upstream: false);
-
-        var (r, _) = await g.RunAsync("Push");
-
-        Assert.StartsWith("git push failed (exit 128): fatal: ", GitEnv.Done(r).Summary);
-    }
-
-    [Fact]
-    public async Task CommitWhenAddFails_ReportsTheOutputTail()
-    {
-        using var g = new GitEnv();
-        g.Write("new.txt", "n\n");
-        g.Write(".git/index.lock", "");
-
-        var (r, _) = await g.RunAsync("Commit");
-
-        var summary = GitEnv.Done(r).Summary;
-        Assert.StartsWith("git add failed (exit 128): ", summary);
-        Assert.Contains("index.lock", summary);
+        var calls = git.Calls.Where(c => !Cleanup(c.Line)).ToList();
+        Assert.True(calls.Count > 1);
+        Assert.True(calls[0].Timeout <= TimeSpan.FromMinutes(2));
+        Assert.All(calls.Zip(calls.Skip(1)), p => Assert.True(p.Second.Timeout < p.First.Timeout, $"{p.First.Timeout} then {p.Second.Timeout}"));
     }
 
     // requirement 9
