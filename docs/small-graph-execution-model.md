@@ -191,7 +191,6 @@ An Action has exactly one implementation:
 | `script` | A file in the factory, pinned with the Run. |
 | `command` | A command line. It isn't a path, so there is nothing to pin. |
 | `prompt` | An agent, using a prompt file in the factory. |
-| `dotnet` | A .NET Action, by type name. |
 
 All of them run in the Run's current folder. `timeout` defaults to 30 minutes.
 
@@ -209,11 +208,10 @@ The Action names the outcome. Its definition supplies `result` and `state`, so a
 
 - **Agents** return the report as structured output. The kernel builds the schema from the declared outcomes and their descriptions.
 - **Scripts and commands** write the report to a path the kernel provides. With `exit-code`, the kernel writes it for them, and an undeclared exit code makes the attempt `failed`.
-- **.NET Actions** return the report as an object.
 
 ### Inputs
 
-Every Action receives the Intent, the current folder, the folder the Run started in, and the Run's past reports. Inside a handler, it also receives the outcome being handled. After that, each kind of input has one route:
+Every Action receives the Run ID, the Intent, the current folder, the folder the Run started in, and the Run's past reports. Inside a handler, it also receives the outcome being handled. After that, each kind of input has one route:
 
 | Input | Route |
 | --- | --- |
@@ -221,7 +219,17 @@ Every Action receives the Intent, the current folder, the folder the Run started
 | In a fixed place in the Intent | The Action reads the Intent |
 | Needs interpretation, or produced during the Run | An artifact, through `needs` |
 
-Parameters are numbers, booleans, or text of any length, with no expressions or templating. Scripts and commands get them as environment variables, agents in the prompt, and .NET Actions as an object. The kernel never extracts values from the Intent.
+Parameters are numbers, booleans, or text of any length, with no expressions or templating. Scripts and commands get them as environment variables, and agents get them in the prompt. The kernel never extracts values from the Intent.
+
+Scripts and commands start in the current folder and receive these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `SMALL_GRAPH_REPORT` | Path to write the report to |
+| `SMALL_GRAPH_RUN_ID` | The Run ID |
+| `SMALL_GRAPH_INTENT` | Path to the Intent |
+| `SMALL_GRAPH_START_FOLDER` | The folder the Run started in |
+| `SMALL_GRAPH_WITH_<NAME>` | A parameter, with its name in upper case and `-` replaced by `_`. `min-line-rate` becomes `SMALL_GRAPH_WITH_MIN_LINE_RATE`. |
 
 ### Artifacts
 
