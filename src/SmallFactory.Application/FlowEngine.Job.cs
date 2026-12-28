@@ -110,7 +110,7 @@ public sealed partial class FlowEngine
             c.Store.WriteFile(jr.ChangesPath, s.Snapshot.ChangesNow().ToMarkdown());
             var ctx = new JobContext(step, jr.Job.Id, jr.Dir, c.RunDir, step.Action == FlowActions.MergeToMain ? c.Workspace : s.Current,
                 c.IntentCopy, jr.ChangesPath, c.Journal, git, store, path is null ? null : s.TriggerEvidence, path is null ? null : s.RedCheck,
-                jr.Attempt, jr.PrevQuestions, jr.PrevHandoff);
+                jr.Attempt, jr.PrevQuestions, jr.PrevHandoff, c.Workspace);
             result = await (step.Agentic ? agentic : deterministic).RunAsync(ctx, c.Ct);
         }
         catch (OperationCanceledException) when (c.Ct.IsCancellationRequested) { result = new Interrupted(); }

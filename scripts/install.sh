@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publish small-graph (framework-dependent) and put a wrapper for it on PATH.
+# Publish small-graph and its git provider (framework-dependent) and put a wrapper for each on PATH.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -7,6 +7,7 @@ prefix=${PREFIX:-$HOME/.local/share/small-graph}
 bin_dir=${BIN_DIR:-$HOME/.local/bin}
 
 dotnet publish "$root/src/SmallFactory" -c Release -o "$prefix"
+dotnet publish "$root/Providers/Git/SmallGraph.Providers.Git" -c Release -o "$prefix/providers/git"
 prefix=$(CDPATH= cd -- "$prefix" && pwd) # the wrapper needs an absolute path
 mkdir -p "$bin_dir"
 
@@ -24,8 +25,16 @@ exec $(q "$prefix/small-graph") "\$@"
 EOF
 chmod +x "$bin_dir/small-graph"
 
+rm -f "$bin_dir/small-graph-git"
+cat > "$bin_dir/small-graph-git" <<EOF
+#!/bin/sh
+exec $(q "$prefix/providers/git/small-graph-git") "\$@"
+EOF
+chmod +x "$bin_dir/small-graph-git"
+
 echo "Published to $prefix"
 echo "Wrote wrapper $bin_dir/small-graph: runs $prefix/small-graph with SMALL_GRAPH_HOME=$root (unless already set)"
+echo "Wrote wrapper $bin_dir/small-graph-git: the git provider small-graph launches"
 echo "Re-run this script to update the install, or after moving the repo."
 case ":$PATH:" in
   *":$bin_dir:"*) ;;
