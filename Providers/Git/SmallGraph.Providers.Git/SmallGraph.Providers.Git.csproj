@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>small-graph-git</AssemblyName>
+    <RootNamespace>SmallGraph.Providers.Git</RootNamespace>
+  </PropertyGroup>
+
+</Project>

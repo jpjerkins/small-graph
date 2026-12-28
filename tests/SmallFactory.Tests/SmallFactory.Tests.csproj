@@ -17,6 +17,8 @@
     <Using Include="SmallFactory.Application" />
     <Using Include="SmallFactory.Infrastructure" />
     <ProjectReference Include="..\..\src\SmallFactory\SmallFactory.csproj" />
+    <!-- built, but not copied here: tests put the provider's own output folder on PATH -->
+    <ProjectReference Include="..\..\Providers\Git\SmallGraph.Providers.Git\SmallGraph.Providers.Git.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\SmallFactory.Tests.Support\SmallFactory.Tests.Support.csproj" />
   </ItemGroup>
 

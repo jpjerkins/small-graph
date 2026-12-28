@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/Providers/Git/">
+    <Project Path="Providers/Git/SmallGraph.Providers.Git/SmallGraph.Providers.Git.csproj" />
+    <Project Path="Providers/Git/SmallGraph.Providers.Git.Tests/SmallGraph.Providers.Git.Tests.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/SmallFactory.Application/SmallFactory.Application.csproj" />
     <Project Path="src/SmallFactory.Domain/SmallFactory.Domain.csproj" />

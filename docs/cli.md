@@ -230,7 +230,21 @@ Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4
 
 ## Git Actions
 
-Deterministic Actions with no agent. They take only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are not valid for them. Each runs in the **current workspace** and writes `command-output.txt` (every git command and its output) and `result.md`. Timeout or cancellation is reported as for `CheckTests`.
+Deterministic Actions with no agent. They take only `action` and optional `timeout_minutes`; `command`, `coverage_dir` and `min_line_rate` are not valid for them. Each runs in the **current workspace** and writes `command-output.txt` (every git command and its output) and `result.md`. Timeout or cancellation is reported as for `CheckTests`, and stops the provider and its child processes.
+
+### The provider: `small-graph-git`
+
+The five Actions are performed by a separate CLI, `small-graph-git` (`Providers/Git/`), which `small-graph` launches from `PATH`; `scripts/install.sh` installs it. It takes one subcommand: `commit`, `push`, `move-to-worktree`, `merge-to-main` or `clean-up-worktree`. `merge-to-main` and `clean-up-worktree` work in the start folder, the others in the current folder.
+
+| Variable | Meaning |
+|----------|---------|
+| `SMALL_GRAPH_REPORT` | Path of the JSON report to write. All subcommands. |
+| `SMALL_GRAPH_INTENT` | Path of the Intent. `commit`. |
+| `SMALL_GRAPH_START_FOLDER` | The workspace the Run began in. `merge-to-main`, `clean-up-worktree`. |
+| `SMALL_GRAPH_RUN_ID` | Run id, also the branch name. All but `push`. |
+| `SMALL_GRAPH_WITH_LABEL` | Optional. `commit` adds it to the title as ` (<label>)`; `small-graph` passes the Step's `id`. |
+
+A finished Action writes `{ "outcome", "summary" }` to the report; `move-to-worktree` adds `folder` (the worktree) and `merge-to-main` adds `folder` (the start folder). Exit 0 with `committed`, `nothing-to-commit`, `pushed`, `moved`, `merged` or `cleaned-up` is a `pass`; exit 1 with `merge-conflict` or `git-failed` is a `fail`. An unknown subcommand, a missing variable or a git that cannot start writes no report, explains on stderr and exits 2. Anything but exit 0 or 1 with a valid report is a Runner failure that includes the end of stderr. Each git command is printed as `$ git <args>`, followed by its output.
 
 ### Current workspace
 

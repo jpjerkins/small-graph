@@ -137,11 +137,11 @@ public sealed class DeterministicRunner : IRunner
         var step = c.Step;
         switch (step.Action)
         {
-            case FlowActions.Commit: return await GitActions.CommitAsync(c, ct);
-            case FlowActions.Push: return await GitActions.PushAsync(c, ct);
-            case FlowActions.MoveToWorktree: return await WorktreeActions.MoveAsync(c, ct);
-            case FlowActions.MergeToMain: return await WorktreeActions.MergeAsync(c, ct);
-            case FlowActions.CleanUpWorktree: return await WorktreeActions.CleanUpAsync(c, ct);
+            case FlowActions.Commit: return await GitProviderJob.RunAsync(c, "commit", ct);
+            case FlowActions.Push: return await GitProviderJob.RunAsync(c, "push", ct);
+            case FlowActions.MoveToWorktree: return await GitProviderJob.RunAsync(c, "move-to-worktree", ct);
+            case FlowActions.MergeToMain: return await GitProviderJob.RunAsync(c, "merge-to-main", ct);
+            case FlowActions.CleanUpWorktree: return await GitProviderJob.RunAsync(c, "clean-up-worktree", ct);
             case FlowActions.CheckRed: return await RedCheck.RunAsync(c, ct);
             case FlowActions.CheckTestInventory: return await TestInventory.RunAsync(c, ct);
             case FlowActions.CheckCommand: return await CheckCommandAsync(c, ct);
