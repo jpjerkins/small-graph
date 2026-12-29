@@ -65,16 +65,16 @@ public sealed class GitCommands(IGit git, TimeSpan timeout, CancellationToken ct
 
     public Task<string> StatusAsync(string dir) => Line(dir, "status", "--porcelain");
 
-    public async Task<IReadOnlyList<string>> UncommittedFilesAsync(string dir, string pathspec) =>
-        (await Zero(dir, "ls-files", "-m", "-o", "--exclude-standard", "--", pathspec)).Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    public async Task<IReadOnlyList<string>> UncommittedFilesAsync(string dir, params string[] pathspecs) =>
+        (await Zero(dir, ["ls-files", "-m", "-o", "--exclude-standard", "--", .. pathspecs])).Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     public async Task<IReadOnlyList<string>> ChangedFilesAsync(string dir, string commit, string pathspec) =>
         // Without rename detection a rename is a deletion plus an addition; additions are filtered out.
         (await Zero(dir, "diff", "--name-only", "--no-renames", "--diff-filter=a", "--relative", "-z", commit, "--", pathspec))
             .Stdout.Split('\0', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-    public async Task<IReadOnlyList<string>> DiffNamesAsync(string dir, string commit, string pathspec) =>
-        (await Zero(dir, "diff", "--name-only", "--no-renames", "--relative", "-z", commit, "--", pathspec))
+    public async Task<IReadOnlyList<string>> DiffNamesAsync(string dir, string commit, params string[] pathspecs) =>
+        (await Zero(dir, ["diff", "--name-only", "--no-renames", "--relative", "-z", commit, "--", .. pathspecs]))
             .Stdout.Split('\0', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>Unified diff of two paths (git diff --no-index exits 1 when they differ).</summary>

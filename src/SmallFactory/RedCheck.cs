@@ -7,6 +7,8 @@ namespace SmallFactory;
 /// <summary>Runs the named test against a pinned base commit or HEAD, with the Run-changed tests overlaid in a disposable worktree.</summary>
 internal static class RedCheck
 {
+    private static readonly string[] TestPaths = ["tests", "*.Tests/*"];
+
     public static Task<JobResult> RunAsync(JobContext c, CancellationToken ct) => GitSession.RunAsync(c, ct, g => CheckAsync(c, g, ct));
 
     private static async Task<JobResult> CheckAsync(JobContext c, GitSession g, CancellationToken ct)
@@ -17,8 +19,8 @@ internal static class RedCheck
         var commit = await g.Commands.ResolveCommitAsync(c.Workspace, baseline);
         if (c.Step.RedBaseCommit != null && !string.Equals(commit, baseline, StringComparison.OrdinalIgnoreCase))
             return g.Fail($"CheckRed base_commit '{baseline}' must identify a commit directly");
-        var changed = (await g.Commands.DiffNamesAsync(c.Workspace, commit, "tests"))
-            .Union(await g.Commands.UncommittedFilesAsync(c.Workspace, "tests"))
+        var changed = (await g.Commands.DiffNamesAsync(c.Workspace, commit, TestPaths))
+            .Union(await g.Commands.UncommittedFilesAsync(c.Workspace, TestPaths))
             .ToLookup(f => File.Exists(Path.Combine(c.Workspace, f)));
 
         var tmp = Path.Combine(Path.GetTempPath(), "sg-red-" + Guid.NewGuid().ToString("N"));

@@ -285,7 +285,7 @@ public class FlowEngineGitFailureTests
         using var env = new TestEnv();
         var git = new ScriptedGit(a => a[0] == "diff" ? Broken(status) : null);
         var runner = new PassRunner();
-        var repair = new Step("/repair", true, TimeSpan.FromMinutes(5), null, null, null, 0, ConfineTo: "tests/");
+        var repair = new Step("/repair", true, TimeSpan.FromMinutes(5), null, null, null, 0, ConfineTo: ["tests/"]);
 
         var result = await new FlowEngine(runner, runner, TextWriter.Null, git, new FileRunStore(env.RunsDir), new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers()).RunAsync(
             new Flow("f", env.FlowFile, [repair]), env.Intent, env.Workspace, CancellationToken.None);

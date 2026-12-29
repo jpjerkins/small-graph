@@ -38,7 +38,7 @@ recovery:
     max_attempts: 1
     steps:
       - action: /repair-tests
-        confine_to: tests/
+        confine_to: [tests/, '*.Tests/*']
       - action: CheckRed
         command: dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"
     return_to: implement

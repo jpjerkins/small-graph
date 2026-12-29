@@ -93,10 +93,10 @@ public sealed partial class FlowEngine
     {
         if (jr.Step.ReadOnly || jr.Step.ConfineTo != null) jr.Before = s.Snapshot.Hashes();
         if (jr.HeldAllowed != null) jr.Allowed = jr.HeldAllowed; // the repair as a whole: same files, same originals
-        else if (jr.Step.ConfineTo is { } prefix)
+        else if (jr.Step.ConfineTo != null)
         {
             var c0 = s.Snapshot.ChangesNow();
-            jr.Allowed = c0.Added.Concat(c0.Modified).Where(f => f.StartsWith(prefix)).ToList();
+            jr.Allowed = c0.Added.Concat(c0.Modified).Where(jr.Step.MayChange).ToList();
             CopyFiles(s.Current, jr.Allowed, jr.BeforeDir);
         }
     }
