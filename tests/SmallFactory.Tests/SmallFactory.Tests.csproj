@@ -12,6 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
     <Using Include="Xunit" />
     <Using Include="SmallFactory.Domain" />
     <Using Include="SmallFactory.Application" />

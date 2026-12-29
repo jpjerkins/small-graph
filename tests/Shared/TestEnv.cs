@@ -1,12 +1,9 @@
-using SmallFactory;
 using YamlDotNet.Serialization;
-
-[assembly: CollectionBehavior(DisableTestParallelization = true)] // fresh shell scripts + parallel fork() can hit ETXTBSY
 
 namespace SmallFactory.Tests;
 
-/// <summary>Temp workspace + flow + fake harness, driven through the in-process CLI.</summary>
-public sealed class TestEnv : IDisposable
+/// <summary>Temp workspace + flow + fake harness.</summary>
+public sealed partial class TestEnv : IDisposable
 {
     public const string Success = """{"type":"result","subtype":"success","is_error":false,"num_turns":2,"session_id":"sess-1","total_cost_usd":0.21,"result":"ok","structured_output":{"outcome":"pass","summary":"did it"}}""";
 
@@ -73,13 +70,6 @@ public sealed class TestEnv : IDisposable
         if (runsDir) l.AddRange(["--runs-dir", RunsDir]);
         if (harness) l.AddRange(["--harness", Harness]);
         return [.. l];
-    }
-
-    public async Task<(int Code, string Out, string Err)> RunAsync(string[]? args = null, CancellationToken ct = default)
-    {
-        var o = new StringWriter(); var e = new StringWriter();
-        var code = await Cli.RunAsync(args ?? Args(), o, e, ct);
-        return (code, o.ToString(), e.ToString());
     }
 
     public string RunDir => Directory.GetDirectories(RunsDir).Single();
