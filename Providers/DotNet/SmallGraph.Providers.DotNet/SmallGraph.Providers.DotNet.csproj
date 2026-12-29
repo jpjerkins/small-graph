@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>small-graph-dotnet</AssemblyName>
+    <RootNamespace>SmallGraph.Providers.DotNet</RootNamespace>
+  </PropertyGroup>
+
+</Project>
