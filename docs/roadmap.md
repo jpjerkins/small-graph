@@ -26,6 +26,8 @@ A code-change Run can recover from a failed verification, pause when repair need
 
 Use [code-change-v4](../flows/code-change-v4.yaml) as the migration target from the first slice. Its recovery paths can send work back to earlier stages, and a recovered candidate needs approval before publication. Preserve both behaviors under the [execution model](small-graph-execution-model.md) adopted in [LADR-001](%20LADRs/LADR-001-outcome-driven-execution.md).
 
+**Until Milestone 3 is complete, run the factory from the stable clone.** Make sure a pre-Milestone 3 clone exists at `~/.local/share/small-graph-stable/`, install `small-graph` from it (`scripts/install.sh` there), and pass its Flow definitions to every Run, for example `--flow ~/.local/share/small-graph-stable/flows/code-change-v4.yaml`. This checkout's Flows and engine are under construction.
+
 ### Slices
 
 Update each row with its status and evidence as it lands. Use a Run ID or commit for completed slices. If a slice needs splitting, add rows for its follow-ups.
