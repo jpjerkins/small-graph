@@ -166,8 +166,8 @@ public class CheckRedOverlayTests
         var seen = await SeenAsync(g, git: git); // the scripted worktree holds only what CheckRed copies
 
         Assert.Equal(["tests/both.cs=1", "tests/diffed.cs=2", "tests/loose.cs=3"], seen);
-        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "diff --name-only --no-renames --relative -z abc123 -- tests");
-        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "ls-files -m -o --exclude-standard -- tests");
+        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "diff --name-only --no-renames --relative -z abc123 -- tests *.Tests/*");
+        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "ls-files -m -o --exclude-standard -- tests *.Tests/*");
     }
 
     [Fact]

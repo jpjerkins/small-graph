@@ -14,7 +14,7 @@ public static partial class FlowLoader
         return step with
         {
             Id = s.Id, RouteOn = s.RouteOn is null ? null : route, ReadOnly = s.ReadOnly == true,
-            ConfineTo = s.ConfineTo is null ? null : s.ConfineTo.TrimEnd('/') + "/", OnlyAfterRecovery = s.OnlyAfterRecovery == true,
+            ConfineTo = ParseConfineTo(s, $"{at} ({step.Action})"), OnlyAfterRecovery = s.OnlyAfterRecovery == true,
             Frozen = s.Frozen == true,
         };
     }
@@ -32,6 +32,15 @@ public static partial class FlowLoader
         return route;
     }
 
+    private static List<string>? ParseConfineTo(StepDoc s, string where)
+    {
+        if (s.ConfineTo is null) return null;
+        var entries = s.ConfineTo is List<object> list ? list.Select(e => e as string).ToList() : [s.ConfineTo as string];
+        if (entries.Count == 0 || entries.Any(e => string.IsNullOrWhiteSpace(e) || System.IO.Path.IsPathRooted(e) || e.Split('/', '\\').Contains("..")))
+            throw new InvalidFlowException($"{where}: confine_to must be a relative path inside the workspace, or a list of them");
+        return entries.Select(e => e!.Contains('*') ? e : e.TrimEnd('/') + "/").ToList();
+    }
+
     private static void CheckOptions(StepDoc s, Step step, string at)
     {
         if (s.Id is { } sid && string.IsNullOrWhiteSpace(sid)) throw new InvalidFlowException($"{at} ({step.Action}): id must not be blank");
@@ -45,8 +54,6 @@ public static partial class FlowLoader
             throw new InvalidFlowException($"{at} ({step.Action}): read_only and confine_to are only valid for agentic Actions");
         if (s.OnlyAfterRecovery != null && step.Action != FlowActions.AwaitApproval)
             throw new InvalidFlowException($"{at} ({step.Action}): only_after_recovery is only valid for {FlowActions.AwaitApproval}");
-        if (s.ConfineTo is { } cp && (string.IsNullOrWhiteSpace(cp) || System.IO.Path.IsPathRooted(cp) || cp.Split('/', '\\').Contains("..")))
-            throw new InvalidFlowException($"{at} ({step.Action}): confine_to must be a relative path inside the workspace");
     }
 
     private static void CheckId(Step st, string at, HashSet<string> ids)

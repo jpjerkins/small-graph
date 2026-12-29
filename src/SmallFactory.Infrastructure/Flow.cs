@@ -33,7 +33,7 @@ public sealed class StepDoc
     public string? Id { get; set; }
     public List<string>? RouteOn { get; set; }
     public bool? ReadOnly { get; set; }
-    public string? ConfineTo { get; set; }
+    public object? ConfineTo { get; set; } // one string or a list of strings
     public bool? OnlyAfterRecovery { get; set; }
     public string? TestName { get; set; }
     public string? ExpectedFailure { get; set; }
