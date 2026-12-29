@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/Providers/DotNet/">
+    <Project Path="Providers/DotNet/SmallGraph.Providers.DotNet/SmallGraph.Providers.DotNet.csproj" />
+    <Project Path="Providers/DotNet/SmallGraph.Providers.DotNet.Tests/SmallGraph.Providers.DotNet.Tests.csproj" />
+  </Folder>
   <Folder Name="/Providers/Git/">
     <Project Path="Providers/Git/SmallGraph.Providers.Git/SmallGraph.Providers.Git.csproj" />
     <Project Path="Providers/Git/SmallGraph.Providers.Git.Tests/SmallGraph.Providers.Git.Tests.csproj" />

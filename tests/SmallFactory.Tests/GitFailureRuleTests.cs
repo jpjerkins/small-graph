@@ -3,159 +3,6 @@ using SmallFactory;
 
 namespace SmallFactory.Tests;
 
-/// <summary>The deterministic Actions that still use git in-process map a <see cref="GitException"/> by one rule.</summary>
-public class GitActionFailureRuleTests
-{
-    private static readonly string[] Actions = ["CheckRed", "CheckTestInventory"];
-
-    /// <summary>The start of the git command each Action is made to fail on: one whose non-zero exit is unexpected.</summary>
-    private const string Target = "rev-parse --verify";
-
-    /// <summary>A healthy repository on branch main with nothing yet branched, except for the commands <paramref name="fail"/> answers.</summary>
-    private static ScriptedGit Git(Func<string, ProcResult?> fail, TimeSpan delay = default) => new(a =>
-    {
-        var line = string.Join(' ', a);
-        if (fail(line) is { } failed) return failed;
-        if (line.StartsWith("rev-parse --verify --quiet")) return ScriptedGit.Exit(1);
-        if (line == "diff --cached --quiet") return ScriptedGit.Exit(1);
-        if (line == "rev-parse --abbrev-ref HEAD") return ScriptedGit.Exit(0, "main\n");
-        if (line == "symbolic-ref refs/remotes/origin/HEAD") return ScriptedGit.Exit(0, "refs/remotes/origin/main\n");
-        if (line.StartsWith("rev-parse")) return ScriptedGit.Exit(0, "abc123\n");
-        return ScriptedGit.Exit(0, "", $"ran {a[0]}");
-    }) { Delay = delay };
-
-    private sealed record Ran(JobResult R, string Output, string Result);
-
-    private static async Task<Ran> RunAsync(GitEnv g, string action, IGit git, TimeSpan? timeout = null)
-    {
-        var check = action is "CheckRed" or "CheckTestInventory";
-        var step = new Step(action, false, timeout ?? TimeSpan.FromMinutes(5), null, check ? "true" : null, null, 0,
-            ExpectedRed: action == "CheckRed" ? new RedExpectation("A.B", "boom") : null);
-        using var journal = new Journal(Path.Combine(g.Root, "journal.jsonl"));
-        var ctx = new JobContext(step, "4-job", g.JobDir, g.RunDir, g.Ws, Path.Combine(g.RunDir, "intent.md"),
-            Path.Combine(g.JobDir, "changes.md"), journal, git, new FileRunStore(g.Root));
-        var r = await new DeterministicRunner().RunAsync(ctx, CancellationToken.None);
-        return new Ran(r, File.ReadAllText(Path.Combine(g.JobDir, "command-output.txt")), File.ReadAllText(Path.Combine(g.JobDir, "result.md")));
-    }
-
-    private static bool Cleanup(string line) => line.StartsWith("worktree remove --force") || line == "worktree prune";
-
-    private static void AssertLogsEveryCommandInOrder(ScriptedGit git, string output)
-    {
-        var lines = git.Calls.Select(c => c.Line).Where(l => !Cleanup(l)).ToList();
-        // An argument may span lines (a commit body): order and count by first line, then require each whole command.
-        Assert.Equal(lines.Select(l => $"$ git {l.Split('\n')[0]}"),
-            output.Split('\n').Where(l => l.StartsWith("$ git ") && !Cleanup(l["$ git ".Length..])));
-        Assert.All(lines, l => Assert.Contains($"$ git {l}\n", output));
-    }
-
-    public static TheoryData<string, ProcStatus> Cases()
-    {
-        var data = new TheoryData<string, ProcStatus>();
-        foreach (var a in Actions)
-            foreach (var s in Enum.GetValues<ProcStatus>())
-                data.Add(a, s);
-        return data;
-    }
-
-    // requirements 5 and 6
-
-    [Theory]
-    [MemberData(nameof(Cases))]
-    public async Task GitFailureEndsTheJobByTheOneRule(string action, ProcStatus status)
-    {
-        using var g = new GitEnv(repo: false);
-        var git = Git(l => !l.StartsWith(Target) ? null
-            : status == ProcStatus.Exited ? ScriptedGit.Exit(128, "", "fatal: boom\n")
-            : ScriptedGit.Status(status, "fatal: boom\n", status == ProcStatus.NotStarted ? "no git here" : null));
-
-        var ran = await RunAsync(g, action, git);
-
-        var verb = Target.Split(' ')[0];
-        switch (status)
-        {
-            case ProcStatus.Exited:
-                var done = GitEnv.Done(ran.R);
-                Assert.Equal(Outcome.Fail, done.Outcome);
-                Assert.Equal($"git {verb} failed (exit 128): fatal: boom", done.Summary);
-                Assert.Null(done.Reason);
-                Assert.Contains(done.Summary, ran.Result);
-                break;
-            case ProcStatus.NotStarted:
-                Assert.True(ran.R.IsT1, ran.Result);
-                Assert.Equal("could not start git: no git here", ran.R.AsT1.Reason);
-                break;
-            case ProcStatus.TimedOut:
-                Assert.True(ran.R.IsT1, ran.Result);
-                Assert.Equal("timed out after 5 min", ran.R.AsT1.Reason);
-                break;
-            default:
-                Assert.True(ran.R.IsT2, ran.Result);
-                break;
-        }
-        Assert.StartsWith($"# {action}\n", ran.Result);
-        Assert.Contains("fatal: boom", ran.Output);
-        AssertLogsEveryCommandInOrder(git, ran.Output);
-    }
-
-    /// <summary>Later failures, in commands whose non-zero exit used to be ignored or reported differently.</summary>
-    [Theory]
-    [InlineData("CheckRed", "ls-files", 128, "git ls-files failed (exit 128): fatal: boom")]
-    [InlineData("CheckRed", "worktree add ", 128, "git worktree failed (exit 128): fatal: boom")]
-    [InlineData("CheckTestInventory", "rev-parse --show-prefix", 129, "git rev-parse failed (exit 129): fatal: boom")]
-    [InlineData("CheckTestInventory", "worktree add ", 128, "git worktree failed (exit 128): fatal: boom")]
-    public async Task UnexpectedExitLaterInTheJobFailsItWithTheGitMessage(string action, string command, int exit, string summary)
-    {
-        using var g = new GitEnv(repo: false);
-        var git = Git(l => l.StartsWith(command) ? ScriptedGit.Exit(exit, "", "fatal: boom\n") : null);
-
-        var ran = await RunAsync(g, action, git);
-
-        var done = GitEnv.Done(ran.R);
-        Assert.Equal(summary, done.Summary);
-        Assert.Equal(Outcome.Fail, done.Outcome);
-        Assert.Null(done.Reason);
-        AssertLogsEveryCommandInOrder(git, ran.Output);
-    }
-
-    [Fact]
-    public async Task GitCommandsOfOneJobShareTheStepsTimeoutBudget()
-    {
-        using var g = new GitEnv(repo: false);
-        var git = Git(_ => null, TimeSpan.FromMilliseconds(30));
-
-        await RunAsync(g, "CheckRed", git, TimeSpan.FromMinutes(2));
-
-        var calls = git.Calls.Where(c => !Cleanup(c.Line)).ToList();
-        Assert.True(calls.Count > 1);
-        Assert.True(calls[0].Timeout <= TimeSpan.FromMinutes(2));
-        Assert.All(calls.Zip(calls.Skip(1)), p => Assert.True(p.Second.Timeout < p.First.Timeout, $"{p.First.Timeout} then {p.Second.Timeout}"));
-    }
-
-    // requirement 9
-
-    private static Type Internal(string name) => typeof(Cli).Assembly.GetType("SmallFactory." + name, throwOnError: true)!;
-
-    private static IEnumerable<string> Methods(Type t) =>
-        t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Select(m => m.Name);
-
-    [Theory]
-    [InlineData("Git")]
-    [InlineData("DefaultBranch")]
-    [InlineData("RemoveWorktree")]
-    public void GitSessionNoLongerHas(string method) => Assert.DoesNotContain(method, Methods(Internal("GitSession")));
-
-    [Fact]
-    public void GitSessionKeepsShell() => Assert.Contains("Shell", Methods(Internal("GitSession")));
-
-    [Theory]
-    [InlineData("GitOut")]
-    [InlineData("DefaultBranch")]
-    [InlineData("DiffTrees")]
-    public void FlowEngineNoLongerHas(string method) => Assert.DoesNotContain(method, Methods(typeof(FlowEngine)));
-}
-
 /// <summary>FlowEngine's own git, and what a <see cref="GitException"/> does to approval and to a Run.</summary>
 public class FlowEngineGitFailureTests
 {
@@ -297,24 +144,14 @@ public class FlowEngineGitFailureTests
         Assert.Equal(["diff", "--no-index", "--no-color", "--", "before", "after"], call.Args);
         Assert.Equal(TimeSpan.FromMinutes(1), call.Timeout);
     }
-}
 
-/// <summary>The CheckRed example, against real git.</summary>
-public class CheckRedUnknownBaseTests
-{
-    [Fact]
-    public async Task UnknownBaseCommit_ReportsGitRevParseFailed()
-    {
-        using var g = new GitEnv();
-        var step = new Step("CheckRed", false, TimeSpan.FromMinutes(5), null, "true", null, 0,
-            ExpectedRed: new RedExpectation("A.B", "boom"), RedBaseCommit: new string('1', 40));
-        using var journal = new Journal(Path.Combine(g.Root, "journal.jsonl"));
-        var ctx = new JobContext(step, "4-job", g.JobDir, g.RunDir, g.Ws, Path.Combine(g.RunDir, "intent.md"),
-            Path.Combine(g.JobDir, "changes.md"), journal, new GitCli(), new FileRunStore(g.Root));
+    private static IEnumerable<string> Methods(Type t) =>
+        t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Select(m => m.Name);
 
-        var done = GitEnv.Done(await new DeterministicRunner().RunAsync(ctx, CancellationToken.None));
-
-        Assert.Equal(Outcome.Fail, done.Outcome);
-        Assert.StartsWith("git rev-parse failed (exit 128): ", done.Summary);
-    }
+    [Theory]
+    [InlineData("GitOut")]
+    [InlineData("DefaultBranch")]
+    [InlineData("DiffTrees")]
+    public void FlowEngineNoLongerHas(string method) => Assert.DoesNotContain(method, Methods(typeof(FlowEngine)));
 }

@@ -22,7 +22,7 @@ public class GitProviderInstallTests
         var dotnet = env.Script("dotnet", """
             project=$2
             while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
-            case $project in *Providers/Git/*) name=small-graph-git ;; *) name=small-graph ;; esac
+            case $project in *Providers/Git/*) name=small-graph-git ;; *Providers/DotNet/*) name=small-graph-dotnet ;; *) name=small-graph ;; esac
             mkdir -p "$out"
             printf '#!/bin/sh\necho installed-%s\n' "$name" > "$out/$name"
             chmod +x "$out/$name"
@@ -39,6 +39,7 @@ public class GitProviderInstallTests
         Assert.True(code == 0, output);
         Assert.Equal("installed-small-graph-git\n", Sh(new ProcessStartInfo(Path.Combine(bin, "small-graph-git"))).Output);
         Assert.Equal("installed-small-graph\n", Sh(new ProcessStartInfo(Path.Combine(bin, "small-graph"))).Output);
+        Assert.Equal("installed-small-graph-dotnet\n", Sh(new ProcessStartInfo(Path.Combine(bin, "small-graph-dotnet"))).Output);
     }
 
     [Theory]
@@ -47,6 +48,15 @@ public class GitProviderInstallTests
     {
         "small-graph-git", "commit", "push", "move-to-worktree", "merge-to-main", "clean-up-worktree",
         "SMALL_GRAPH_REPORT", "SMALL_GRAPH_INTENT", "SMALL_GRAPH_START_FOLDER", "SMALL_GRAPH_RUN_ID", "SMALL_GRAPH_WITH_LABEL",
+    })]
+    [InlineData("README.md", new[] { "small-graph-dotnet", "check-tests", "check-red", "check-test-inventory", "details" })]
+    [InlineData("docs/cli.md", new[]
+    {
+        "small-graph-dotnet", "check-tests", "check-red", "check-test-inventory", "details",
+        "SMALL_GRAPH_WITH_COMMAND", "SMALL_GRAPH_WITH_COVERAGE_DIR", "SMALL_GRAPH_WITH_MIN_LINE_RATE", "SMALL_GRAPH_WITH_TEST_NAME",
+        "SMALL_GRAPH_WITH_EXPECTED_FAILURE", "SMALL_GRAPH_WITH_BASE_COMMIT", "SMALL_GRAPH_WITH_FROZEN",
+        "passed", "tests-failed", "coverage-low", "coverage-unknown", "red-confirmed", "red-not-confirmed",
+        "inventory-kept", "tests-modified", "inventory-shrank", "asserts-decreased", "listing-failed", "git-failed",
     })]
     public void DocsDescribeTheProviderAndItsInputs(string file, string[] terms)
     {

@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Xml.Linq;
 
 namespace SmallFactory;
 
@@ -129,81 +128,22 @@ public sealed class AgenticRunner(IAgent agent) : IRunner
         """;
 }
 
-/// <summary>Runs deterministic Actions. CheckCommand: the shell command's exit code. CheckTests: the shell command, then a line-coverage threshold on the cobertura reports (several are merged by line).</summary>
+/// <summary>Runs deterministic Actions. CheckCommand: the shell command's exit code. The rest are performed by providers.</summary>
 public sealed class DeterministicRunner : IRunner
 {
-    public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct)
+    public async Task<JobResult> RunAsync(JobContext c, CancellationToken ct) => c.Step.Action switch
     {
-        var step = c.Step;
-        switch (step.Action)
-        {
-            case FlowActions.Commit: return await GitProviderJob.RunAsync(c, "commit", ct);
-            case FlowActions.Push: return await GitProviderJob.RunAsync(c, "push", ct);
-            case FlowActions.MoveToWorktree: return await GitProviderJob.RunAsync(c, "move-to-worktree", ct);
-            case FlowActions.MergeToMain: return await GitProviderJob.RunAsync(c, "merge-to-main", ct);
-            case FlowActions.CleanUpWorktree: return await GitProviderJob.RunAsync(c, "clean-up-worktree", ct);
-            case FlowActions.CheckRed: return await RedCheck.RunAsync(c, ct);
-            case FlowActions.CheckTestInventory: return await TestInventory.RunAsync(c, ct);
-            case FlowActions.CheckCommand: return await CheckCommandAsync(c, ct);
-        }
-        var covDir = Path.Combine(c.Workspace, step.CoverageDir ?? "");
-        if (Directory.Exists(covDir)) Directory.Delete(covDir, true);
-
-        var (r, stopped) = await ShellAsync(c, ct);
-        if (stopped is not null) return Evidence.Record(c, stopped);
-
-        var details = $"- Command: `{step.Command}`\n- Exit code: {r.ExitCode}\n- Threshold: {step.MinLineRate.ToString("0.00", CultureInfo.InvariantCulture)}\n";
-        if (r.ExitCode != 0) return Evidence.Record(c, new Completed(Outcome.Fail, $"tests failed (exit {r.ExitCode})", "test_command_failed"), details);
-
-        var reports = Directory.Exists(covDir)
-            ? new DirectoryInfo(covDir).EnumerateFiles("*.cobertura.xml", SearchOption.AllDirectories)
-                .Select(f => (File: f, Path: Path.GetRelativePath(covDir, f.FullName))).OrderBy(x => x.Path, StringComparer.Ordinal).ToArray()
-            : [];
-        if (reports.Length == 0) return Evidence.Record(c, new Completed(Outcome.Fail, "no coverage report found"), details);
-        foreach (var (file, path) in reports)
-        {
-            var copy = Path.Combine(c.JobDir, reports.Length == 1 ? "coverage.cobertura.xml" : Path.Combine("coverage", path));
-            c.Store.CopyIn(file.FullName, copy);
-        }
-
-        double rate;
-        var parsing = reports[0].File;
-        try
-        {
-            if (reports.Length == 1)
-                rate = double.Parse(XDocument.Load(parsing.FullName).Root?.Attribute("line-rate")?.Value ?? "", CultureInfo.InvariantCulture);
-            else
-            {
-                var covered = new Dictionary<(string?, string?, string?), bool>();
-                foreach (var (file, path) in reports)
-                {
-                    parsing = file;
-                    var xml = XDocument.Load(file.FullName);
-                    details += $"- Report `{path}`: root line-rate {xml.Root?.Attribute("line-rate")?.Value ?? "missing"}\n";
-                    foreach (var package in xml.Descendants("package"))
-                        foreach (var cls in package.Descendants("class"))
-                            foreach (var l in cls.Elements("lines").Elements("line"))
-                            {
-                                var key = ((string?)package.Attribute("name"), (string?)cls.Attribute("filename"), (string?)l.Attribute("number"));
-                                covered[key] = covered.GetValueOrDefault(key) || (long?)l.Attribute("hits") > 0;
-                            }
-                }
-                if (covered.Count == 0) return Evidence.Record(c, new Completed(Outcome.Fail, $"no coverable lines in {reports.Length} coverage reports"), details);
-                rate = (double)covered.Values.Count(hit => hit) / covered.Count;
-            }
-        }
-        catch (Exception e) when (e is System.Xml.XmlException or FormatException)
-        {
-            return Evidence.Record(c, new Completed(Outcome.Fail, $"unparseable coverage report {parsing.Name}: {e.Message}"), details);
-        }
-
-        var line = $"{rate.ToString("0.00", CultureInfo.InvariantCulture)}";
-        var min = step.MinLineRate.ToString("0.00", CultureInfo.InvariantCulture);
-        var done = rate < step.MinLineRate
-            ? new Completed(Outcome.Fail, $"line coverage {line} < {min}")
-            : new Completed(Outcome.Pass, $"tests passed; line coverage {line} ≥ {min}");
-        return Evidence.Record(c, done, details + $"- Line rate: {line}\n");
-    }
+        FlowActions.Commit => await ProviderJob.GitAsync(c, "commit", ct),
+        FlowActions.Push => await ProviderJob.GitAsync(c, "push", ct),
+        FlowActions.MoveToWorktree => await ProviderJob.GitAsync(c, "move-to-worktree", ct),
+        FlowActions.MergeToMain => await ProviderJob.GitAsync(c, "merge-to-main", ct),
+        FlowActions.CleanUpWorktree => await ProviderJob.GitAsync(c, "clean-up-worktree", ct),
+        FlowActions.CheckTests => await ProviderJob.DotNetAsync(c, "check-tests", ct),
+        FlowActions.CheckRed => await ProviderJob.DotNetAsync(c, "check-red", ct),
+        FlowActions.CheckTestInventory => await ProviderJob.DotNetAsync(c, "check-test-inventory", ct),
+        FlowActions.CheckCommand => await CheckCommandAsync(c, ct),
+        var other => throw new InvalidOperationException($"not a deterministic Action: {other}"),
+    };
 
     private static async Task<JobResult> CheckCommandAsync(JobContext c, CancellationToken ct)
     {

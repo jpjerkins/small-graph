@@ -1,14 +1,16 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using SmallFactory.Application;
 
 namespace SmallFactory.Infrastructure;
 
-/// <summary>Runs a child process with redirected IO; on timeout or cancellation kills the whole process tree.</summary>
+/// <summary>Runs a child process with redirected IO; on timeout or cancellation kills the whole process tree.
+/// With a <c>grace</c>, the process is first sent SIGTERM and given that long to exit.</summary>
 public static class Proc
 {
-    public static async Task<ProcResult> RunAsync(ProcessStartInfo psi, TimeSpan timeout, CancellationToken ct)
+    public static async Task<ProcResult> RunAsync(ProcessStartInfo psi, TimeSpan timeout, CancellationToken ct, TimeSpan? grace = null)
     {
         psi.RedirectStandardOutput = psi.RedirectStandardError = psi.RedirectStandardInput = true;
         psi.UseShellExecute = false;
@@ -31,10 +33,17 @@ public static class Proc
         }
         catch (OperationCanceledException)
         {
+            var status = ct.IsCancellationRequested ? ProcStatus.Cancelled : ProcStatus.TimedOut;
+            if (grace is { } wait && !OperatingSystem.IsWindows() && !p.HasExited)
+            {
+                _ = Kill(p.Id, 15); // SIGTERM
+                using var patience = new CancellationTokenSource(wait);
+                try { await p.WaitForExitAsync(patience.Token); } catch (OperationCanceledException) { /* killed below */ }
+            }
             try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { /* already exited */ }
             using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             try { await p.WaitForExitAsync(guard.Token); } catch (OperationCanceledException) { /* a detached grandchild holds the pipes; give up on draining */ }
-            return Snapshot(ct.IsCancellationRequested ? ProcStatus.Cancelled : ProcStatus.TimedOut, -1);
+            return Snapshot(status, -1);
         }
         return Snapshot(ProcStatus.Exited, p.ExitCode);
 
@@ -43,4 +52,7 @@ public static class Proc
             lock (all) return new ProcResult(s, code, so.ToString(), se.ToString(), all.ToString(), null);
         }
     }
+
+    [DllImport("libc", EntryPoint = "kill")]
+    private static extern int Kill(int pid, int signal);
 }
