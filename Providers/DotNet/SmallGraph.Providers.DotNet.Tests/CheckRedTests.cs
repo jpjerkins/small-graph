@@ -146,6 +146,26 @@ public class CheckRedTests
     }
 
     [Fact]
+    public async Task TestProjectsOutsideTests_AreOverlaid_ButNotTheCodeBesideThem()
+    {
+        const string test = "Providers/X/X.Tests/t.txt", added = "Providers/X/X.Tests/New.txt", code = "Providers/X/X/impl.txt";
+        using var g = Env(command: $"""
+            test "$(cat {test})" = repaired || exit 2
+            test "$(cat {added})" = new || exit 3
+            test "$(cat {code})" = base || exit 4
+            {WriteTrx(Trx())}
+            """);
+        g.Write(test, "defective");
+        g.Write(code, "base");
+        g.CommitAll("Defective test");
+        g.Write(test, "repaired");
+        g.Write(added, "new");
+        g.Write(code, "changed");
+
+        (await g.RunAsync("check-red")).Is("red-confirmed", 0);
+    }
+
+    [Fact]
     public async Task AListedFileAbsentFromBothWorkspaceAndBase_IsIgnored()
     {
         using var g = Repo();
@@ -171,8 +191,8 @@ public class CheckRedTests
         var seen = await SeenAsync(g, git: git); // the scripted worktree holds only what check-red copies
 
         Assert.Equal(["tests/both.cs=1", "tests/diffed.cs=2", "tests/loose.cs=3"], seen);
-        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "diff --name-only --no-renames --relative -z abc123 -- tests");
-        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "ls-files -m -o --exclude-standard -- tests");
+        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "diff --name-only --no-renames --relative -z abc123 -- tests *.Tests/*");
+        Assert.Contains(git.Calls, c => c.Dir == g.Ws && c.Line == "ls-files -m -o --exclude-standard -- tests *.Tests/*");
     }
 
     public static TheoryData<string, int, string> NotConfirmed() => new()

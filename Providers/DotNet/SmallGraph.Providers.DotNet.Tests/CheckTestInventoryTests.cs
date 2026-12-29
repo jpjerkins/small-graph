@@ -93,7 +93,7 @@ public class CheckTestInventoryTests
         i.AssertFail("inventory-shrank");
         Assert.Equal(["Alpha", "Beta"], i.Keys("base-tests.txt"));
         Assert.Equal(["Alpha", "Gamma"], i.Keys("change-tests.txt"));
-        var output = i.JobFile("command-output.txt");
+        var output = i.R.Output;
         Assert.Contains("base-output-marker", output);
         Assert.Contains("change-output-marker", output);
     }

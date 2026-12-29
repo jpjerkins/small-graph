@@ -24,17 +24,18 @@ In this Flow, a completed Job with Outcome `pass` advances the Run. An Outcome o
 ```sh
 git clone https://github.com/jpjerkins/small-graph.git ~/dev/small-graph
 cd ~/dev/small-graph
-scripts/install.sh                                            # puts `small-graph` and `small-graph-git` on PATH
+scripts/install.sh                                            # puts `small-graph` and its providers on PATH
 ln -s "$PWD/skills/intent"      ~/.claude/skills/intent       # /intent
 ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
 ```
 
 - **Install location:** `install.sh` publishes to `~/.local/share/small-graph` and writes `~/.local/bin/small-graph`, which must be on your `PATH`. Override with `PREFIX=...` and `BIN_DIR=...`.
 - **The git provider:** `install.sh` also installs `small-graph-git`, which `small-graph` launches from `PATH` for the git Actions (`Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree`). It reads its inputs from environment variables, such as `SMALL_GRAPH_REPORT` (see [docs/cli.md](docs/cli.md#the-provider-small-graph-git)).
+- **The .NET provider:** `install.sh` also installs `small-graph-dotnet`, which `small-graph` launches from `PATH` for `CheckTests`, `CheckRed` and `CheckTestInventory`. Its subcommands are `check-tests`, `check-red` and `check-test-inventory`; it reads its inputs from environment variables and writes an outcome, a summary and Markdown `details` to `SMALL_GRAPH_REPORT` (see [docs/cli.md](docs/cli.md#the-provider-small-graph-dotnet)).
 - **The wrapper:** `~/.local/bin/small-graph` is a small shell script, not a link. It sets `SMALL_GRAPH_HOME` to the repo you installed from (unless it is already set) and runs the published binary with your arguments. `capacity-check` uses `SMALL_GRAPH_HOME` to find `capacity/`.
 - **Other clones:** a clone anywhere else works after running its own `scripts/install.sh`; the wrapper then points at that clone. If you move the repo, re-run `install.sh`.
 - **Updating:** after `git pull`, re-run `install.sh`. The skills are symlinks, so they update with the pull.
-- **Removing:** `rm -rf ~/.local/share/small-graph ~/.local/bin/small-graph ~/.local/bin/small-graph-git ~/.claude/skills/intent ~/.claude/skills/factory-run`.
+- **Removing:** `rm -rf ~/.local/share/small-graph ~/.local/bin/small-graph ~/.local/bin/small-graph-git ~/.local/bin/small-graph-dotnet ~/.claude/skills/intent ~/.claude/skills/factory-run`.
 - **Location matters:** the skills expect the repo at `~/dev/small-graph`.
 
 ## Prepare the workspace
@@ -163,6 +164,7 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 - `src/SmallFactory.Domain/`: the execution types and domain rules
 - `src/SmallFactory.Infrastructure/`: Git, storage, and agent harness adapters
 - `Providers/Git/`: `small-graph-git`, the standalone CLI for the git Actions, and its tests
+- `Providers/DotNet/`: `small-graph-dotnet`, the standalone CLI for `CheckTests`, `CheckRed` and `CheckTestInventory`, and its tests
 - `tests/`: tests for the CLI and each layer, using fake harnesses in place of real agents
 - `flows/code-change-v1.yaml` through `flows/code-change-v4.yaml` and `flows/actions/*.md`: the teaching Flows and the prompts sent to the agent
 - `samples/`: the demo workspace and Intent, and `recovery/` (finishing a failed Run with a tail Flow)

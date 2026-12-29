@@ -193,6 +193,35 @@ One JSON object per line, opened in append mode and flushed after each line. Eve
 
 At Run start the workspace is snapshotted (relative path to sha256). Before each agentic Job and after every Job, changes since Run start are written to `jobs/<id>/changes.md` and journaled as `workspace.changed`. This is harness-agnostic, so `/verify` can compare the whole change with the Intent. Directories named `.git`, `bin`, `obj`, `node_modules`, `.small-graph`, `.small-graph-coverage`, and the runs dir (when inside the workspace) are skipped.
 
+## The provider: `small-graph-dotnet`
+
+`CheckTests`, `CheckRed` and `CheckTestInventory` are performed by a separate CLI, `small-graph-dotnet` (`Providers/DotNet/`), which `small-graph` launches from `PATH` in the current workspace; `scripts/install.sh` installs it. It takes one subcommand: `check-tests`, `check-red` or `check-test-inventory`.
+
+| Variable | Meaning |
+|----------|---------|
+| `SMALL_GRAPH_REPORT` | Path of the JSON report to write; evidence files go in the same folder. All subcommands. |
+| `SMALL_GRAPH_WITH_COMMAND` | The Step's command. All subcommands. |
+| `SMALL_GRAPH_WITH_COVERAGE_DIR` | `check-tests`, required. |
+| `SMALL_GRAPH_WITH_MIN_LINE_RATE` | `check-tests`, required, invariant culture. |
+| `SMALL_GRAPH_WITH_TEST_NAME` | `check-red`. |
+| `SMALL_GRAPH_WITH_EXPECTED_FAILURE` | `check-red`. |
+| `SMALL_GRAPH_WITH_BASE_COMMIT` | `check-red`, optional, default `HEAD`. |
+| `SMALL_GRAPH_WITH_FROZEN` | `check-test-inventory`, optional, `true` or `false`. |
+
+The Step's command does not inherit `SMALL_GRAPH_REPORT` or `SMALL_GRAPH_WITH_*`.
+
+A finished Action writes `{ "outcome", "summary" }` to the report, plus `details` (Markdown, appended to `result.md`) when there is any.
+
+| Subcommand | Exit 0 (`pass`) | Exit 1 (`fail`) |
+|------------|-----------------|-----------------|
+| `check-tests` | `passed` | `tests-failed`, `coverage-low`, `coverage-unknown` |
+| `check-red` | `red-confirmed` | `red-not-confirmed`, `git-failed` |
+| `check-test-inventory` | `inventory-kept` | `tests-modified`, `inventory-shrank`, `asserts-decreased`, `listing-failed`, `git-failed` |
+
+The Job's reason is `test_command_failed` for `tests-failed`, `tests_modified` for `tests-modified`, `test_inventory_shrank` for `inventory-shrank` and `asserts_decreased` for `asserts-decreased`; other outcomes have none. When several inventory failures apply, the outcome is the first of `tests-modified`, `inventory-shrank`, `asserts-decreased`, and the summary names them all.
+
+An unknown subcommand, a missing or invalid input, Git or `/bin/sh` failing to start, or a `check-red` command that produces no TRX file writes no report, explains on stderr and exits 2. Anything but exit 0 or 1 with a valid report is a Runner failure that includes the end of stderr. Each git and Step command is printed on a line starting with `$ `, followed by its output. On a Step timeout or cancellation `small-graph` sends SIGTERM and waits up to 10 seconds; the provider stops its command, removes its temporary worktree, writes no report and exits 2. It is then killed, with its child processes, if still running.
+
 ## CheckTests and the coverage threshold
 
 `CheckTests` runs the Flow's `command`, then reads every `*.cobertura.xml` under `coverage_dir` and compares the line rate (invariant culture) with `min_line_rate`. With one report, that is its root `line-rate`. With several, it is the share of covered lines in their union: a line is keyed by package name, class filename and line number, and is covered when any report hit it. Assemblies that no test project loads appear in no report and so are not counted.
@@ -226,7 +255,7 @@ After a test repair, `CheckRed` runs its command in a disposable worktree at the
 
 The overlay is every file under `tests/` that differs from the base commit, plus every uncommitted file there; a listed file that no longer exists in the workspace is deleted from the disposable worktree. The default base is the current workspace's `HEAD`. A custom finish Flow can set `base_commit` to the full ID of a local commit that reproduces a specific defect. For example, a test of a new command's restrictions needs a baseline where the command exists but the restriction is absent. The selected commit is recorded in the Job evidence, and the same test and error-message checks apply.
 
-Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4 uses `dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"`. The command must exit nonzero and the TRX must record the named test as failed with the expected text in its error message. A missing result, a different test's failure, or a suite summary alone fails the check. A command that finishes without producing any TRX file is not a verdict: the Job is Failed (Runner failure) with `CheckRed produced no TRX test results (exit N): <last 500 characters of output>`. The reports remain with the Job evidence.
+Write VSTest TRX results to the directory in `SMALL_GRAPH_CHECK_RED_RESULTS`. V4 uses `dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"`. The command must exit nonzero and the TRX must record the named test as failed with the expected text in its error message. A missing result, a different test's failure, or a suite summary alone fails the check. A command that finishes without producing any TRX file is not a verdict: the Job is Failed (Runner failure): the provider prints `CheckRed produced no TRX test results (exit N): <last 500 characters of output>` on stderr, and the Job reason ends with the last 500 characters of that. The reports remain with the Job evidence.
 
 ## Git Actions
 
