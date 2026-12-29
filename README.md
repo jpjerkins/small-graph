@@ -159,10 +159,10 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 
 ## Layout
 
-- `src/SmallFactory/`: the CLI and the agentic and deterministic Runners
+- `src/SmallFactory/`: the CLI
 - `src/SmallFactory.Application/`: the Flow engine and application operations
 - `src/SmallFactory.Domain/`: the execution types and domain rules
-- `src/SmallFactory.Infrastructure/`: Git, storage, and agent harness adapters
+- `src/SmallFactory.Infrastructure/`: the agentic and deterministic Runners, and Git, storage, and agent harness adapters
 - `Providers/Git/`: `small-graph-git`, the standalone CLI for the git Actions, and its tests
 - `Providers/DotNet/`: `small-graph-dotnet`, the standalone CLI for `CheckTests`, `CheckRed` and `CheckTestInventory`, and its tests
 - `tests/`: tests for the CLI and each layer, using fake harnesses in place of real agents

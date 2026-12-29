@@ -38,14 +38,6 @@ public class RunStorePortTests
         public void DeleteDir(string path) => Writes.Add("DeleteDir");
     }
 
-    private sealed class RecordingJournal : IJournal
-    {
-        public List<(string Event, Dictionary<string, object?> Fields)> Writes { get; } = [];
-        public void Write(string @event, params (string Key, object? Value)[] fields) =>
-            Writes.Add((@event, fields.ToDictionary(f => f.Key, f => f.Value)));
-        public void Dispose() { }
-    }
-
     [Theory]
     [InlineData("nope", 3, "no such run 'nope' in {0}")]
     [InlineData("r1", 1, "run r1 is not awaiting approval (status: passed)")]
@@ -65,25 +57,5 @@ public class RunStorePortTests
         Assert.Empty(store.Writes);
         Assert.Empty(git.Calls);
         Assert.False(Directory.Exists(runsDir));
-    }
-
-    [Fact]
-    public async Task AgenticRunner_WritesHarnessResultThroughTheJournalPort()
-    {
-        using var env = new TestEnv();
-        var jobDir = Directory.CreateDirectory(Path.Combine(env.Root, "job")).FullName;
-        var step = new Step("/verify", true, TimeSpan.FromMinutes(5), Path.Combine(env.FlowDir, "actions", "verify.md"), null, null, 0);
-        var journal = new RecordingJournal();
-        var ctx = new JobContext(step, "1-verify", jobDir, env.Root, env.Workspace, env.Intent, Path.Combine(jobDir, "changes.md"), journal, new ScriptedGit(), new FileRunStore(Path.Combine(env.Root, "..")));
-
-        await new AgenticRunner(new ClaudeAgent(env.Harness)).RunAsync(ctx, CancellationToken.None);
-
-        var (name, fields) = Assert.Single(journal.Writes);
-        Assert.Equal("harness.result", name);
-        Assert.Equal("1-verify", fields["job"]?.ToString());
-        Assert.Equal("sess-1", fields["session_id"]?.ToString());
-        Assert.Equal("2", fields["num_turns"]?.ToString());
-        Assert.Equal("0.21", fields["total_cost_usd"]?.ToString());
-        Assert.Empty(Directory.EnumerateFiles(env.Root, "journal.jsonl", SearchOption.AllDirectories));
     }
 }

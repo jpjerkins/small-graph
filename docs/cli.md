@@ -330,7 +330,7 @@ The prompt is the Action's Markdown file plus a fixed `## Run context` section (
 | non-zero exit, invalid JSON, `is_error: true`, missing or invalid `structured_output` | Failed, reason includes exit code / subtype / stderr tail |
 | valid `structured_output` | Completed with that Outcome and summary |
 
-All Claude-specific details live in `AgenticRunner`; a second harness would be another implementation behind `IRunner`.
+All Claude-specific details live in `ClaudeAgent`; another harness is another `IAgent` implementation.
 
 ## Demo
 

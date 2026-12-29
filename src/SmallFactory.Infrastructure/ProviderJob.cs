@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using SmallFactory.Application;
+using SmallFactory.Domain;
 
-namespace SmallFactory;
+namespace SmallFactory.Infrastructure;
 
 /// <summary>Runs a deterministic Action by launching a provider from PATH and reading its report.</summary>
 internal static class ProviderJob

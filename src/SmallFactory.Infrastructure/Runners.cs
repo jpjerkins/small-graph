@@ -2,12 +2,14 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using SmallFactory.Application;
+using SmallFactory.Domain;
 
-namespace SmallFactory;
+namespace SmallFactory.Infrastructure;
 
-internal static class Evidence
+public static class Evidence
 {
-    public static JobResult Record(JobContext c, JobResult r, string details = "")
+    internal static JobResult Record(JobContext c, JobResult r, string details = "")
     {
         var body = r.Match(
             done => $"- Outcome: {done.Outcome.ToString().ToLowerInvariant()}\n- Summary: {done.Summary}\n" + (done.Reason is null ? "" : $"- Reason: {done.Reason}\n"),
