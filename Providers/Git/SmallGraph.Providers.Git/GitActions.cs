@@ -16,15 +16,24 @@ internal static class GitActions
         if (message is null) return Failed($"Intent has no '{TitlePrefix}' title line");
 
         await git.Zero(dir, "add", "-A", "--", ".", ":(exclude,glob)[.]small-graph/**", ":(exclude,glob)[.]small-graph-coverage/**");
-        if ((await git.ZeroOrOne(dir, "diff", "--cached", "--quiet")).ExitCode == 0) return new("nothing-to-commit", "nothing to commit");
+        if ((await git.ZeroOrOne(dir, "diff", "--cached", "--quiet")).ExitCode == 0)
+        {
+            // An interrupted earlier attempt may already have made this commit.
+            var head = await git.AnyExit(dir, "log", "-1", "--format=%B");
+            var lines = head.Stdout.Replace("\r\n", "\n").Split('\n');
+            if (head.ExitCode != 0 || lines[0] != message[0].TrimEnd() || !lines.Contains($"Run: {runId}"))
+                return new("nothing-to-commit", "nothing to commit");
+        }
+        else await git.Zero(dir, ["commit", "-q", .. message.SelectMany(m => new[] { "-m", m })]);
 
-        await git.Zero(dir, ["commit", "-q", .. message.SelectMany(m => new[] { "-m", m })]);
         return new("committed", $"committed {await git.Line(dir, "rev-parse", "--short", "HEAD")}");
     }
 
     public static async Task<Finished> PushAsync(GitSteps git, string dir)
     {
-        await git.Zero(dir, "push");
+        // Non-zero also covers "no upstream": plain push then reports it.
+        if ((await git.AnyExit(dir, "merge-base", "--is-ancestor", "HEAD", "@{u}")).ExitCode != 0)
+            await git.Zero(dir, "push");
         return new("pushed", "pushed");
     }
 
@@ -45,8 +54,13 @@ internal static class GitActions
     public static async Task<Finished> MergeAsync(GitSteps git, string dir, string runId)
     {
         var main = await DefaultBranchAsync(git, dir);
+        if ((await git.AnyExit(dir, "merge-base", "--is-ancestor", runId, main)).ExitCode == 0)
+            return new("merged", $"{runId} is already merged into {main}", dir);
         var current = await git.Line(dir, "rev-parse", "--abbrev-ref", "HEAD");
         if (current != main) return Failed($"workspace is on '{current}', not the default branch '{main}'; nothing merged");
+
+        if ((await git.ZeroOrOne(dir, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")).ExitCode == 0)
+            await git.Zero(dir, "merge", "--abort");
 
         var merge = await git.AnyExit(dir, "merge", "--no-ff", "--no-edit", runId);
         if (merge.ExitCode == 0) return new("merged", $"merged {runId} into {main}", dir);
@@ -57,8 +71,12 @@ internal static class GitActions
     public static async Task<Finished> CleanUpAsync(GitSteps git, string dir, string runId)
     {
         var path = WorktreePath(dir, runId);
-        await git.Zero(dir, "worktree", "remove", path);
-        await git.Zero(dir, "branch", "-d", runId);
+        // Either may already be gone after an interrupted attempt. The suffix match survives symlinked paths.
+        if (Directory.Exists(path) || (await git.Zero(dir, "worktree", "list", "--porcelain")).Stdout.Split('\n')
+                .Any(l => l.TrimEnd().EndsWith($"/.small-graph/worktrees/{runId}", StringComparison.Ordinal)))
+            await git.Zero(dir, "worktree", "remove", path);
+        if ((await git.ZeroOrOne(dir, "rev-parse", "--verify", "--quiet", $"refs/heads/{runId}")).ExitCode == 0)
+            await git.Zero(dir, "branch", "-d", runId);
         return new("cleaned-up", $"removed worktree {path} and branch {runId}");
     }
 

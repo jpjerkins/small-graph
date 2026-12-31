@@ -66,8 +66,53 @@ public sealed partial class RunOperations(IFactoryLoader loader, IFactoryRunStor
         // Lost during a Step: its effects are unknown, so it is never run again.
         var lost = AttemptResult.Broken("the process was lost during the Step");
         var step = (FactoryStep)flow.Sequences[frame.Sequence][frame.Step];
+        RecordRecovery(run, Evidence(frame, step));
         Ended(journal, frame, step, lost);
         return Halt(run, step, lost, journal);
+    }
+
+    /// <summary>Tries a halted Run's active Step again as a new attempt, whatever its `retries` limit.</summary>
+    public async Task<int> RetryAsync(string runId, string? reason, CancellationToken ct)
+    {
+        if (!store.Exists(runId)) return Refuse($"no such run '{runId}'", 3);
+        using var held = store.TryLock(runId);
+        if (held is null) return Refuse($"cannot retry {runId}: another process is running it", 1);
+        var run = store.Load(runId);
+        if (run.Format != 2) return Refuse($"run {runId} has unknown format '{run.Format}'", 3);
+        if (run.Status != "halted") return Refuse($"cannot retry {runId}: the Run is {run.Status}", 1);
+
+        FactoryFlow flow;
+        try { flow = Pinned(run); }
+        catch (InvalidFlowException e) { return Refuse(e.Message, 3); }
+        using var journal = store.OpenJournal(runId);
+        var frame = run.Frames[^1];
+        var step = (FactoryStep)flow.Sequences[frame.Sequence][frame.Step];
+        Retry(frame);
+        (frame.Pause, run.Status) = (null, "running");
+        store.Save(run);
+        journal.Write("run.retried", ("run", runId), ("step", frame.Step + 1), ("action", step.Action.Name),
+            ("attempt", frame.Retries + 1), ("reason", reason));
+        return await DriveAsync(run, flow, journal, ct);
+    }
+
+    /// <summary>Notes what a lost attempt left behind; the folder itself is only read.</summary>
+    private void RecordRecovery(FactoryRun run, string evidence)
+    {
+        Changes? changes = null;
+        if (store.Has(run.Id, $"{evidence}/baseline.json"))
+        {
+            var baseline = JsonSerializer.Deserialize<Dictionary<string, string>>(store.Read(run.Id, $"{evidence}/baseline.json"));
+            // An unreadable or removed folder must not stop the Run from halting.
+            try { changes = Snapshot(run, baseline).ChangesNow(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { err.WriteLine($"warning: cannot compare workspace: {e.Message}"); }
+        }
+        store.Write(run.Id, $"{evidence}/recovery.json", JsonSerializer.Serialize(new
+        {
+            folder = Folder(run),
+            reported = store.Has(run.Id, $"{evidence}/reported.json"),
+            output = store.Has(run.Id, $"{evidence}/output.txt"),
+            workspace_changes = changes is null ? null : new { added = changes.Added, modified = changes.Modified, deleted = changes.Deleted },
+        }));
     }
 
     private FactoryFlow Pinned(FactoryRun run) => loader.Load(Path.Combine(store.RunDir(run.Id), "definitions", run.Flow));

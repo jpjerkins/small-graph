@@ -249,18 +249,11 @@ public class FactoryRetryTests
     [Fact]
     public async Task Retry_is_refused_while_another_process_runs_it()
     {
-        using var env = new FactoryEnv();
-        env.Command("Wait", Gated());
-        env.Flow("Wait");
-        using var p = env.StartProcess();
-        try
-        {
-            await FactoryEnv.WaitForAsync(() => p.HasExited || File.Exists(Path.Combine(env.Root, "started")), "the Step to start");
-            await AssertRetryRefusedAsync(env, "running");
-        }
-        finally { Open(env); }
-        await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.Equal(0, p.ExitCode);
+        using var env = new FactoryEnv("exit 1");
+        await env.RunAsync();
+        // Holding the lock stands in for another process; the Run is halted, so only the lock can refuse.
+        using var held = new FileStream(env.InRun("lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        await AssertRetryRefusedAsync(env, "halted");
     }
 
     [Theory]
