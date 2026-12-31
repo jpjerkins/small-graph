@@ -2,6 +2,24 @@
 
 First working version of the factory runtime. It loads a Flow from YAML, executes its Steps sequentially as Jobs, and records a Run (YAML record, Journal, evidence). Vocabulary follows [ubiquitous-language.md](ubiquitous-language.md); scope follows [roadmap.md](roadmap.md).
 
+## Flows with `sequences` (durable Runs)
+
+A Flow file with a top-level `sequences` key runs on the new engine, described in [small-graph-execution-model.md](small-graph-execution-model.md). Other Flows behave as described in the rest of this page.
+
+```
+small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>]
+small-graph resume <run-id> [--runs-dir <dir>]
+```
+
+- The factory root is the nearest folder at or above the Flow file that contains `factory.yaml`. Step `X` uses `actions/X.yaml`; `script` paths are relative to the root.
+- A Step is an Action name, optionally with `with`. An Action has a `script` or a `command`, at least one outcome (`result`, `state`, optional `description` and `exit-code`), and optionally `timeout` (`30s`, `5m`, `1h`; default `30m`) and `parameters`.
+- The Run directory pins the Intent and definitions. `run.yaml` (`format: 2`) records where the Run continues; each attempt keeps `inputs.json`, `report.json` (if valid), `output.txt` and, for an Action that reports itself, what it wrote in `reported.json`.
+- Only `success` with `complete` advances. Anything else halts the Run.
+- `resume` continues a Run that lost its process between Steps. If it was lost during a Step, that attempt is recorded as `failed` and the Run halts.
+- Exit codes: 0 completed, 1 halted or refused, 2 the last attempt `failed`, 3 invalid usage or definitions, 130 interrupted between Steps.
+
+Current limits, rejected at load as "not supported yet": `on`, `retries`, `call`, `goto`, Sequences other than `main`, `prompt`, `needs`, `artifacts`, `may-change`, `changes-folder` and `state: paused`. `--agent`, `--harness` and `--model` are refused, `approve` does not apply, and halted Runs do not appear in `loops list`.
+
 ## Command
 
 ```
