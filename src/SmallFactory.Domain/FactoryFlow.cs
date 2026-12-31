@@ -9,7 +9,7 @@ public sealed record ActionOutcome(string Name, ActionResult Result, AttemptStat
 
 /// <summary>Executable work: exactly one of <see cref="Script"/> (a full path), <see cref="Command"/> and <see cref="Prompt"/> (the file's text).</summary>
 public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,
-    string? Prompt = null, IReadOnlyList<string>? MayChange = null);
+    string? Prompt = null, IReadOnlyList<string>? MayChange = null, bool ChangesFolder = false);
 
 public enum Disposition { Next, Fail, Retry, Resume }
 
