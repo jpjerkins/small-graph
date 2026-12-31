@@ -179,13 +179,7 @@ public class FactoryLoadTests
     }
 
     [Theory]
-    [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check:\n        on:\n          passed: { then: next }\n", "on")]
-    [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\non:\n  passed: { then: next }\n", "on")]
-    [InlineData("factory.yaml", "on:\n  passed: { then: next }\n", "on")]
-    [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check:\n        retries: 2\n", "retries")]
-    [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n    - call: main\n", "call")]
     [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n    - goto: main\n", "goto")]
-    [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n  repair:\n    - Check\n", "repair")]
     [InlineData("actions/Check.yaml", "command: exit 0\nneeds: [plan]\noutcomes:\n  " + Ok + "\n", "needs")]
     [InlineData("actions/Check.yaml", "command: exit 0\noutcomes:\n  ok: { exit-code: 0, result: success, state: complete, artifacts: [plan] }\n", "artifacts")]
     [InlineData("actions/Check.yaml", "command: exit 0\nmay-change: []\noutcomes:\n  " + Ok + "\n", "may-change")]

@@ -22,46 +22,10 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
         while (root is not null && !File.Exists(Path.Combine(root, "factory.yaml"))) root = Path.GetDirectoryName(root);
         if (root is null) throw new InvalidFlowException($"invalid definition {flowPath}: no factory.yaml at or above it");
 
-        var factory = new FactoryYaml(Path.Combine(root, "factory.yaml"));
-        factory.Map(factory.Root(), "the factory file", [], "on");
-
-        var files = new List<string> { "factory.yaml", Path.GetRelativePath(root, flowPath) };
-        var actions = new Dictionary<string, (ActionDefinition Action, Dictionary<string, string?> Parameters)>();
-        var yaml = new FactoryYaml(flowPath);
-        List<(string Key, YamlNode Value)> sequences = [];
-        foreach (var (_, value) in yaml.Map(yaml.Root(), "the Flow", ["sequences"], "on"))
-            sequences = yaml.Map(value, "sequences");
-        if (sequences.Where(s => s.Key != "main").Select(s => s.Key).FirstOrDefault() is { } other)
-            throw yaml.Unsupported($"sequence {other}");
-        if (sequences is not [(_, YamlSequenceNode { Children.Count: > 0 } main)]) throw yaml.Invalid("'main' is missing or empty");
-
-        var steps = main.Children.Select(node => Step(yaml, root, node, actions, files)).ToList();
-        return new FactoryFlow(root, files[1], steps, files.Distinct().ToList());
-    }
-
-    private static FactoryStep Step(FactoryYaml yaml, string root, YamlNode node,
-        Dictionary<string, (ActionDefinition Action, Dictionary<string, string?> Parameters)> actions, List<string> files)
-    {
-        string name;
-        List<(string Key, YamlNode Value)> settings = [];
-        if (node is YamlScalarNode) name = yaml.Text(node, "a Step");
-        else
-        {
-            if (yaml.Map(node, "a Step") is not [var (key, value)]) throw yaml.Invalid("a Step is one Action name");
-            if (key is "call" or "goto") throw yaml.Unsupported(key);
-            name = key;
-            settings = yaml.Map(value, $"Step {name}", ["with"], "on", "retries");
-        }
-
-        if (!actions.TryGetValue(name, out var loaded)) actions[name] = loaded = Action(root, name, files);
-        var given = settings.SelectMany(s => yaml.Map(s.Value, $"'with' of {name}"))
-            .Where(p => !FactoryYaml.IsNull(p.Value))
-            .ToDictionary(p => p.Key, p => yaml.Text(p.Value, $"parameter {p.Key} of {name}"));
-        if (given.Keys.FirstOrDefault(k => !loaded.Parameters.ContainsKey(k)) is { } unknown)
-            throw yaml.Invalid($"unknown parameter '{unknown}' for {name}");
-        var with = loaded.Parameters.ToDictionary(p => p.Key,
-            p => given.GetValueOrDefault(p.Key) ?? p.Value ?? throw yaml.Invalid($"{name} requires parameter '{p.Key}'"));
-        return new FactoryStep(loaded.Action, with);
+        var flow = Path.GetRelativePath(root, flowPath);
+        var routing = new Routing(root, flow);
+        routing.Visit(flow, "main");
+        return new FactoryFlow(root, flow, routing.Sequences, routing.Files.Distinct().ToList());
     }
 
     private static (ActionDefinition, Dictionary<string, string?>) Action(string root, string name, List<string> files)

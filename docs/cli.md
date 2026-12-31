@@ -12,16 +12,20 @@ small-graph resume <run-id> [--runs-dir <dir>]
 ```
 
 - The factory root is the nearest folder at or above the Flow file that contains `factory.yaml`. Step `X` uses `actions/X.yaml`; `script` paths are relative to the root.
-- A Step is an Action name, optionally with `with`. An Action has a `script`, a `command` or a `prompt` (a file relative to the root; its outcomes take no `exit-code`), at least one outcome (`result`, `state`, optional `description` and `exit-code`), and optionally `timeout` (`30s`, `5m`, `1h`; default `30m`) and `parameters`.
+- A Flow file holds `sequences` (execution starts at `main`) and optionally `on`. A Step is an Action name, optionally with `with`, `on` and `retries`; `- call: <sequence>` calls a Sequence of the same file, or `file.yaml#sequence` (relative to the factory root), and returns.
+- A handler is `<outcome>: { call: <sequence>, then: next|fail|retry }` (`call` is optional). The first match wins: the Step's `on`, then its own file's, then `factory.yaml`'s. `then` applies after the call returns. A `failed` outcome only allows `fail`.
+- `retries` (default 1) bounds a Step's automatic retries, afresh in each call. With none left the handler is skipped, call included, and the outcome counts as unhandled.
+- Unknown call targets, targets outside the root, recursive calls and Step handlers for undeclared outcomes are refused at load.
+- An Action has a `script`, a `command` or a `prompt` (a file relative to the root; its outcomes take no `exit-code`), at least one outcome (`result`, `state`, optional `description` and `exit-code`), and optionally `timeout` (`30s`, `5m`, `1h`; default `30m`) and `parameters`.
 - The Run directory pins the Intent and definitions. `run.yaml` (`format: 2`) records where the Run continues; each attempt keeps `inputs.json`, `report.json` (if valid), `output.txt` and, for an Action that reports itself, what it wrote in `reported.json`.
 - The agent options are recorded in `run.yaml` at start; `resume` uses them and refuses overrides.
 - A prompt attempt keeps `prompt.md` (exactly what was sent) and the agent must reply with `outcome` and `summary`.
 - Every Action gets the earlier reports as a JSON array: in the prompt, or in the file named by `SMALL_GRAPH_PAST_REPORTS`.
-- Only `success` with `complete` advances. Anything else halts the Run.
+- Unhandled, `success` with `complete` advances and anything else halts the Run. `then: fail` halts it with exit code 1.
 - `resume` continues a Run that lost its process between Steps. If it was lost during a Step, that attempt is recorded as `failed` and the Run halts.
 - Exit codes: 0 completed, 1 halted or refused, 2 the last attempt `failed`, 3 invalid usage or definitions, 130 interrupted between Steps.
 
-Current limits, rejected at load as "not supported yet": `on`, `retries`, `call`, `goto`, Sequences other than `main`, `needs`, `artifacts`, `may-change`, `changes-folder` and `state: paused`. `approve` does not apply, and halted Runs do not appear in `loops list`.
+Current limits, rejected at load as "not supported yet": `goto`, `then: resume`, `needs`, `artifacts`, `may-change`, `changes-folder` and `state: paused`. `approve` does not apply, and halted Runs do not appear in `loops list`.
 
 ## Command
 
