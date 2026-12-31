@@ -22,6 +22,8 @@ public interface IFactoryRunStore
     IJournal OpenJournal(string runId);
     /// <summary>Writes a file inside the Run directory, creating missing folders.</summary>
     void Write(string runId, string relativePath, string text);
+    /// <summary>Reads a file inside the Run directory.</summary>
+    string Read(string runId, string relativePath);
 }
 
 /// <summary>Where one attempt runs; <see cref="Dir"/> receives its evidence.</summary>

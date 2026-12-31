@@ -76,18 +76,26 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
 
         if (new[] { "script", "command", "prompt" }.Count(keys.ContainsKey) != 1)
             throw yaml.Invalid("an Action has exactly one of script, command or prompt");
-        if (keys.ContainsKey("prompt")) throw yaml.Unsupported("prompt");
 
-        string? script = null, command = null;
+        // A file the Action uses: inside the factory root, and pinned with the Run.
+        string Source(YamlNode node, string what)
+        {
+            var written = yaml.Text(node, what);
+            var full = Path.GetFullPath(written, root);
+            if (Path.IsPathRooted(written) || LeavesRoot(written))
+                throw yaml.Invalid($"{what} {written} is outside the factory root");
+            if (!File.Exists(full)) throw yaml.Invalid($"{what} {written} not found");
+            files.Add(Path.GetRelativePath(root, full));
+            return full;
+        }
+
+        string? script = null, command = null, prompt = null;
         if (keys.TryGetValue("command", out var c)) command = yaml.Text(c, "command");
+        else if (keys.TryGetValue("script", out var s)) script = Source(s, "script");
         else
         {
-            var written = yaml.Text(keys["script"], "script");
-            script = Path.GetFullPath(written, root);
-            if (Path.IsPathRooted(written) || LeavesRoot(written))
-                throw yaml.Invalid($"script {written} is outside the factory root");
-            if (!File.Exists(script)) throw yaml.Invalid($"script {written} not found");
-            files.Add(Path.GetRelativePath(root, script));
+            try { prompt = File.ReadAllText(Source(keys["prompt"], "prompt")); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw yaml.Invalid(e.Message); }
         }
 
         var parameters = new Dictionary<string, string?>();
@@ -99,7 +107,9 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
         }
 
         var timeout = keys.TryGetValue("timeout", out var t) ? Timeout(yaml, t) : TimeSpan.FromMinutes(30);
-        return (new ActionDefinition(name, script, command, timeout, Outcomes(yaml, keys.GetValueOrDefault("outcomes"))), parameters);
+        var outcomes = Outcomes(yaml, keys.GetValueOrDefault("outcomes"));
+        if (prompt is not null && outcomes.Any(o => o.ExitCode is not null)) throw yaml.Invalid("a prompt outcome cannot have an exit-code");
+        return (new ActionDefinition(name, script, command, timeout, outcomes, prompt), parameters);
     }
 
     // Even a path that comes back in would miss the pinned copy, which has another folder name.
@@ -147,7 +157,8 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
             if (keys.TryGetValue("exit-code", out var e))
                 exit = byte.TryParse(yaml.Text(e, "exit-code"), NumberStyles.None, CultureInfo.InvariantCulture, out var code)
                     ? code : throw yaml.Invalid("exit-code must be a number from 0 to 255");
-            return new ActionOutcome(o.Key, result, state, exit);
+            var description = keys.TryGetValue("description", out var d) && !FactoryYaml.IsNull(d) ? yaml.Text(d, "description") : null;
+            return new ActionOutcome(o.Key, result, state, exit, description);
         }).ToList();
 
         if (outcomes.Count == 0) throw yaml.Invalid("an Action needs at least one outcome");

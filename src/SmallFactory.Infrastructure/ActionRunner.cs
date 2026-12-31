@@ -20,6 +20,7 @@ public sealed class ActionRunner : IActionRunner
         psi.Environment["SMALL_GRAPH_RUN_ID"] = attempt.RunId;
         psi.Environment["SMALL_GRAPH_INTENT"] = attempt.IntentCopy;
         psi.Environment["SMALL_GRAPH_START_FOLDER"] = attempt.Workspace;
+        psi.Environment["SMALL_GRAPH_PAST_REPORTS"] = Path.Combine(attempt.Dir, "past-reports.json");
         foreach (var (name, value) in attempt.Step.With) psi.Environment[FactoryFileLoader.EnvName(name)] = value;
 
         var proc = await Proc.RunAsync(psi, action.Timeout, ct);

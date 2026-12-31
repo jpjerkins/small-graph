@@ -64,6 +64,8 @@ public sealed class FactoryFileStore(string runsDir) : IFactoryRunStore
 
     public IJournal OpenJournal(string runId) => new Journal(Path.Combine(RunDir(runId), "journal.jsonl"));
 
+    public string Read(string runId, string relativePath) => File.ReadAllText(Path.Combine(RunDir(runId), relativePath));
+
     public void Write(string runId, string relativePath, string text)
     {
         var path = Path.Combine(RunDir(runId), relativePath);
