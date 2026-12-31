@@ -181,7 +181,6 @@ public class FactoryLoadTests
     [Theory]
     [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n    - goto: main\n", "goto")]
     [InlineData("actions/Check.yaml", "command: exit 0\nneeds: [plan]\noutcomes:\n  " + Ok + "\n", "needs")]
-    [InlineData("actions/Check.yaml", "command: exit 0\nchanges-folder: true\noutcomes:\n  " + Ok + "\n", "changes-folder")]
     public async Task Unbuilt_feature_is_refused_as_not_supported_yet(string file, string text, string feature)
     {
         using var env = new FactoryEnv();

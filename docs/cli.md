@@ -20,14 +20,17 @@ small-graph resume <run-id> [--runs-dir <dir>]
 - The Run directory pins the Intent and definitions. `run.yaml` (`format: 2`) records where the Run continues; each attempt keeps `inputs.json`, `report.json` (if valid), `output.txt` and, for an Action that reports itself, what it wrote in `reported.json`.
 - The agent options are recorded in `run.yaml` at start; `resume` uses them and refuses overrides.
 - A prompt attempt keeps `prompt.md` (exactly what was sent) and the agent must reply with `outcome` and `summary`.
-- Every Action gets the earlier reports as a JSON array: in the prompt, or in the file named by `SMALL_GRAPH_PAST_REPORTS`.
+- Every Action gets the earlier reports as a JSON array, each with its outcome's `result` and `state`: in the prompt, or in the file named by `SMALL_GRAPH_PAST_REPORTS`.
+- A script or command with `changes-folder: true` may report `"folder": "<existing directory>"`; later Steps run there (`SMALL_GRAPH_CURRENT_FOLDER`), while `SMALL_GRAPH_START_FOLDER` stays the workspace.
+- A script or command pauses like a prompt, naming its files in the report's `artifacts`. `resume` runs it again with `SMALL_GRAPH_HANDOFF`, `SMALL_GRAPH_ANSWERS` and `SMALL_GRAPH_PAUSE_ARTIFACTS` (JSON: name to path).
+- `actions/ApproveIfRecovered.yaml` asks `approve` or `decline` if any earlier outcome was not a success (needs `jq` and `git`).
 - Unhandled, `success` with `complete` advances and anything else halts the Run. `then: fail` halts it with exit code 1.
 - `resume` continues a Run that lost its process between Steps. If it was lost during a Step, that attempt is recorded as `failed` and the Run halts.
 - A prompt Action outcome with `state: paused` must report `artifacts.handoff` (and `questions` if the outcome lists it). The Run becomes `paused`; edit only `status`, `recipient`, `answer` and `answered_by` in the printed `questions.yaml`, then `resume` to continue the same attempt. A handler with `call` and `then: resume` runs the Sequence first.
 - `may-change` lists the workspace files and folders (ending `/`) an Action may change; anything else fails the attempt and is left on disk.
 - Exit codes: 0 completed, 1 halted or refused, 2 the last attempt `failed`, 3 invalid usage or definitions, 130 interrupted between Steps.
 
-Current limits, rejected at load as "not supported yet": `goto`, `needs` and `changes-folder`. `approve` does not apply, and halted Runs do not appear in `loops list`.
+Current limits, rejected at load as "not supported yet": `goto` and `needs`. `approve` does not apply, and halted Runs do not appear in `loops list`.
 
 ## Command
 

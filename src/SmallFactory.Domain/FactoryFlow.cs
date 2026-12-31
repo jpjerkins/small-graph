@@ -9,7 +9,7 @@ public sealed record ActionOutcome(string Name, ActionResult Result, AttemptStat
 
 /// <summary>Executable work: exactly one of <see cref="Script"/> (a full path), <see cref="Command"/> and <see cref="Prompt"/> (the file's text).</summary>
 public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,
-    string? Prompt = null, IReadOnlyList<string>? MayChange = null);
+    string? Prompt = null, IReadOnlyList<string>? MayChange = null, bool ChangesFolder = false);
 
 public enum Disposition { Next, Fail, Retry, Resume }
 
@@ -35,6 +35,9 @@ public sealed record AttemptResult(string? Outcome, ActionResult Result, Attempt
 {
     /// <summary>Of a paused attempt: by artifact name, the saved original, relative to the Run directory.</summary>
     public IReadOnlyDictionary<string, string> Artifacts { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The working folder the report moves the Run to, if any.</summary>
+    public string? Folder { get; init; }
 
     public static AttemptResult Broken(string why) => new(null, ActionResult.Undetermined, AttemptState.Failed, why);
 }

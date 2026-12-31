@@ -85,11 +85,15 @@ public static class Cli
     private static string? AgentOption(Dictionary<string, string> opts) =>
         new[] { "--agent", "--harness", "--model" }.FirstOrDefault(opts.ContainsKey);
 
-    private static RunOperations Operations(string runsDir, Dictionary<string, string> opts, TextWriter @out, TextWriter err) =>
-        new(new FactoryFileLoader(), new FactoryFileStore(runsDir), new ActionRunner(), @out, err,
+    private static RunOperations Operations(string runsDir, Dictionary<string, string> opts, TextWriter @out, TextWriter err)
+    {
+        var store = new FactoryFileStore(runsDir);
+        var questions = new QuestionAnswers();
+        return new(new FactoryFileLoader(), store, new ActionRunner(store, questions), @out, err,
             typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
             Selection(opts), h => Agent(h, AgentHttp()),
-            new FileWorkspaceSnapshots(), new QuestionAnswers(), RunsDirOption(runsDir));
+            new FileWorkspaceSnapshots(), questions, RunsDirOption(runsDir));
+    }
 
     private static bool LacksValue(string[] args, int i) =>
         i + 1 >= args.Length || (args[i] is "--agent" or "--model" && (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--")));
