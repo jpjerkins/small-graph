@@ -10,11 +10,24 @@ public sealed record ActionOutcome(string Name, ActionResult Result, AttemptStat
 public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,
     string? Prompt = null);
 
-/// <summary>One use of an Action, with its parameters resolved.</summary>
-public sealed record FactoryStep(ActionDefinition Action, IReadOnlyDictionary<string, string> With);
+public enum Disposition { Next, Fail, Retry }
 
-/// <summary>A loaded Flow. <see cref="Path"/> and <see cref="Files"/> (everything a Run must pin) are relative to <see cref="Root"/>.</summary>
-public sealed record FactoryFlow(string Root, string Path, IReadOnlyList<FactoryStep> Steps, IReadOnlyList<string> Files);
+/// <summary>What to do about an outcome; <see cref="Call"/> is a key of <see cref="FactoryFlow.Sequences"/>.</summary>
+public sealed record Handler(string? Call, Disposition Then);
+
+public abstract record FactoryNode;
+
+/// <summary>One use of an Action, with its parameters resolved. <see cref="Handlers"/> holds, by outcome, the one that applies.</summary>
+public sealed record FactoryStep(ActionDefinition Action, IReadOnlyDictionary<string, string> With,
+    IReadOnlyDictionary<string, Handler> Handlers, int Retries) : FactoryNode;
+
+/// <summary>A bare call of a Sequence.</summary>
+public sealed record FactoryCall(string Sequence) : FactoryNode;
+
+/// <summary>A loaded Flow. <see cref="Path"/> and <see cref="Files"/> (everything a Run must pin) are relative to <see cref="Root"/>.
+/// The Flow file's own Sequences are keyed by name, those of other files by <c>file#name</c>.</summary>
+public sealed record FactoryFlow(string Root, string Path, IReadOnlyDictionary<string, IReadOnlyList<FactoryNode>> Sequences,
+    IReadOnlyList<string> Files);
 
 /// <summary>How one attempt ended. <see cref="Outcome"/> is null when the Action never reported a usable one.</summary>
 public sealed record AttemptResult(string? Outcome, ActionResult Result, AttemptState State, string Summary)
