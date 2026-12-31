@@ -24,6 +24,10 @@ public interface IFactoryRunStore
     void Write(string runId, string relativePath, string text);
     /// <summary>Reads a file inside the Run directory.</summary>
     string Read(string runId, string relativePath);
+    /// <summary>Copies an artifact the attempt wrote under <paramref name="folder"/> into the Run directory.</summary>
+    /// <param name="since">A Run file written before the attempt started; an artifact must not be older.</param>
+    /// <returns>Why the file is not acceptable, or null once copied.</returns>
+    string? Import(string runId, string folder, string path, string since, string destination);
 }
 
 /// <summary>Where one attempt runs; <see cref="Dir"/> receives its evidence.</summary>

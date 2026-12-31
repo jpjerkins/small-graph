@@ -54,7 +54,7 @@ public sealed partial class FactoryFileLoader
                 return new Handler(keys.TryGetValue("call", out var call) ? yaml.Text(call, "call") : null, yaml.Text(then, "then") switch
                 {
                     "next" => Disposition.Next, "fail" => Disposition.Fail, "retry" => Disposition.Retry,
-                    "resume" => throw yaml.Unsupported("then: resume"),
+                    "resume" => Disposition.Resume,
                     var other => throw yaml.Invalid($"invalid then '{other}'"),
                 });
             });
@@ -119,8 +119,12 @@ public sealed partial class FactoryFileLoader
                     from = "factory.yaml";
                     if (!File(from).On.TryGetValue(outcome.Name, out handler)) continue;
                 }
+                if (outcome.State != AttemptState.Paused && handler.Then == Disposition.Resume)
+                    throw File(from).Yaml.Invalid($"'{outcome.Name}' of {action.Name} is not a paused outcome: 'then: resume' is not allowed");
                 if (outcome.State == AttemptState.Failed && handler.Then != Disposition.Fail)
                     throw File(from).Yaml.Invalid($"'{outcome.Name}' of {action.Name} is a failed outcome: only 'then: fail' is allowed");
+                if (outcome.State == AttemptState.Paused && handler.Then == Disposition.Next)
+                    throw File(from).Yaml.Invalid($"'{outcome.Name}' of {action.Name} is a paused outcome: only resume, retry or fail are allowed");
                 effective[outcome.Name] = handler.Call is { } target ? handler with { Call = Call(from, target) } : handler;
             }
             return effective;

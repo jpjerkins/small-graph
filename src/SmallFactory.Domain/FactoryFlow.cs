@@ -2,15 +2,16 @@ namespace SmallFactory.Domain;
 
 public enum ActionResult { Success, Fail, Undetermined }
 
-public enum AttemptState { Complete, Failed }
+public enum AttemptState { Complete, Failed, Paused }
 
-public sealed record ActionOutcome(string Name, ActionResult Result, AttemptState State, int? ExitCode, string? Description = null);
+public sealed record ActionOutcome(string Name, ActionResult Result, AttemptState State, int? ExitCode, string? Description = null,
+    IReadOnlyList<string>? Artifacts = null);
 
 /// <summary>Executable work: exactly one of <see cref="Script"/> (a full path), <see cref="Command"/> and <see cref="Prompt"/> (the file's text).</summary>
 public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,
-    string? Prompt = null);
+    string? Prompt = null, IReadOnlyList<string>? MayChange = null);
 
-public enum Disposition { Next, Fail, Retry }
+public enum Disposition { Next, Fail, Retry, Resume }
 
 /// <summary>What to do about an outcome; <see cref="Call"/> is a key of <see cref="FactoryFlow.Sequences"/>.</summary>
 public sealed record Handler(string? Call, Disposition Then);
@@ -32,5 +33,8 @@ public sealed record FactoryFlow(string Root, string Path, IReadOnlyDictionary<s
 /// <summary>How one attempt ended. <see cref="Outcome"/> is null when the Action never reported a usable one.</summary>
 public sealed record AttemptResult(string? Outcome, ActionResult Result, AttemptState State, string Summary)
 {
+    /// <summary>Of a paused attempt: by artifact name, the saved original, relative to the Run directory.</summary>
+    public IReadOnlyDictionary<string, string> Artifacts { get; init; } = new Dictionary<string, string>();
+
     public static AttemptResult Broken(string why) => new(null, ActionResult.Undetermined, AttemptState.Failed, why);
 }
