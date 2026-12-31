@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace SmallFactory;
 
 public static class Cli
@@ -47,12 +49,16 @@ public static class Cli
         var workspace = Path.GetFullPath(opts["--workspace"]);
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
 
-        Flow flow;
-        try { flow = FlowLoader.Load(flowPath); }
+        var durable = FactoryFileLoader.IsFactoryFlow(flowPath);
+        if (durable && AgentOption(opts) is { } refused) return Usage3(err, $"{refused} is not supported for a Flow with 'sequences'");
+
+        Flow flow = null!;
+        try { if (!durable) flow = FlowLoader.Load(flowPath); }
         catch (InvalidFlowException e) { err.WriteLine($"error: {e.Message}"); return 3; }
         if (!File.Exists(intent)) { err.WriteLine($"error: intent file not found: {intent}"); return 3; }
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
+        if (durable) return await Operations(runsDir, @out, err).StartAsync(flowPath, intent, workspace, ct);
         using var http = AgentHttp();
         var result = await Engine(Agent(opts, http), runsDir, @out).RunAsync(flow, intent, workspace, ct);
         return Report(result, runsDir, @out, err);
@@ -61,11 +67,25 @@ public static class Cli
     private static async Task<int> ApproveAsync(string runId, Dictionary<string, string> opts, TextWriter @out, TextWriter err, CancellationToken ct, bool resume)
     {
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
+        if (new FactoryFileStore(runsDir).Format(runId) is { } format)
+        {
+            if (format != "2") { err.WriteLine($"error: run {runId} has unknown format '{format}'"); return 3; }
+            if (!resume) { err.WriteLine($"error: run {runId} cannot be approved"); return 1; }
+            if (AgentOption(opts) is { } refused) return Usage3(err, $"{refused} is not supported for this Run");
+            return await Operations(runsDir, @out, err).ResumeAsync(runId, ct);
+        }
         using var http = AgentHttp();
         var engine = Engine(Agent(opts, http), runsDir, @out);
         try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), runsDir, @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
     }
+
+    private static string? AgentOption(Dictionary<string, string> opts) =>
+        new[] { "--agent", "--harness", "--model" }.FirstOrDefault(opts.ContainsKey);
+
+    private static RunOperations Operations(string runsDir, TextWriter @out, TextWriter err) =>
+        new(new FactoryFileLoader(), new FactoryFileStore(runsDir), new ActionRunner(), @out, err,
+            typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown");
 
     private static bool LacksValue(string[] args, int i) =>
         i + 1 >= args.Length || (args[i] is "--agent" or "--model" && (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--")));
