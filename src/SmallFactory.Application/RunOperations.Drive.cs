@@ -73,13 +73,13 @@ public sealed partial class RunOperations
         store.Write(run.Id, inputs, JsonSerializer.Serialize(new { parameters = step.With }));
         var runDir = store.RunDir(run.Id);
         var intent = Path.Combine(runDir, "intent.md");
-        var reports = "[" + string.Join(",", run.Reports.Select(r => store.Read(run.Id, r))) + "]";
+        var reports = PastReports(run);
         store.Write(run.Id, $"{evidence}/past-reports.json", reports);
         List<(string, object?)> started = [("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt), ("inputs", inputs)];
         string? prompt = null;
         if (step.Action.Prompt is not null)
         {
-            prompt = PromptJob.Render(step, run.Id, intent, run.Workspace, reports);
+            prompt = PromptJob.Render(step, run.Id, intent, run.Workspace, Folder(run), reports);
             store.Write(run.Id, $"{evidence}/prompt.md", prompt);
             started.Add(("prompt", $"{evidence}/prompt.md"));
         }
@@ -88,10 +88,20 @@ public sealed partial class RunOperations
         journal.Write("attempt.started", [.. started]);
 
         var result = prompt is null
-            ? await actions.RunAsync(new ActionAttempt(step, Path.Combine(runDir, evidence), run.Id, intent, run.Workspace), ct)
+            ? await actions.RunAsync(Invocation(run, step, evidence, evidence), ct)
             : await Prompted(run, step, evidence, evidence, prompt, ct);
-        if (prompt is null && result.State == AttemptState.Paused) result = AttemptResult.Broken("only a prompt Action can pause");
         return Finish(run, step, evidence, result, journal);
+    }
+
+    private static string Folder(FactoryRun run) => run.CurrentFolder ?? run.Workspace;
+
+    private string PastReports(FactoryRun run) => "[" + string.Join(",", run.Reports.Select(r => store.Read(run.Id, r))) + "]";
+
+    private ActionAttempt Invocation(FactoryRun run, FactoryStep step, string evidence, string dir)
+    {
+        var runDir = store.RunDir(run.Id);
+        return new ActionAttempt(step, Path.Combine(runDir, dir), run.Id, Path.Combine(runDir, "intent.md"), run.Workspace,
+            Folder(run), $"{evidence}/pause-{run.Frames[^1].Round + 1}", $"{evidence}/inputs.json");
     }
 
     private void Push(FactoryRun run, string sequence)

@@ -34,8 +34,8 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
         if (name.Contains('/') || name.Contains('\\')) throw new InvalidFlowException($"invalid Action name '{name}': it is not a file name");
         var relative = Path.Combine("actions", name + ".yaml");
         var yaml = new FactoryYaml(Path.Combine(root, relative));
-        var keys = yaml.Map(yaml.Root(), "the Action", ["script", "command", "prompt", "outcomes", "timeout", "parameters", "may-change"],
-            "needs", "changes-folder").ToDictionary(k => k.Key, k => k.Value);
+        var keys = yaml.Map(yaml.Root(), "the Action", ["script", "command", "prompt", "outcomes", "timeout", "parameters", "may-change", "changes-folder"],
+            "needs").ToDictionary(k => k.Key, k => k.Value);
         files.Add(relative);
 
         if (new[] { "script", "command", "prompt" }.Count(keys.ContainsKey) != 1)
@@ -80,7 +80,11 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
             if (mayChange.FirstOrDefault(p => Path.IsPathRooted(p) || p.Split('/').Any(s => s is "." or "..")) is { } outside)
                 throw yaml.Invalid($"may-change {outside} is not a plain workspace-relative path");
         }
-        return (new ActionDefinition(name, script, command, timeout, outcomes, prompt, mayChange), parameters);
+        var changesFolder = keys.TryGetValue("changes-folder", out var f) && yaml.Text(f, "changes-folder") switch
+        {
+            "true" => true, "false" => false, var other => throw yaml.Invalid($"invalid changes-folder '{other}'"),
+        };
+        return (new ActionDefinition(name, script, command, timeout, outcomes, prompt, mayChange, changesFolder), parameters);
     }
 
     // Even a path that comes back in would miss the pinned copy, which has another folder name.

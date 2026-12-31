@@ -46,6 +46,8 @@ public sealed class FactoryRun
     public string Id { get; set; } = "";
     public string Flow { get; set; } = "";
     public string Workspace { get; set; } = "";
+    /// <summary>Where Steps run once a report has moved the Run; null means <see cref="Workspace"/>.</summary>
+    public string? CurrentFolder { get; set; }
     public string FactoryVersion { get; set; } = "";
     public string Status { get; set; } = "running";
     /// <summary>Absent from records of command-only Runs written before it was recorded.</summary>

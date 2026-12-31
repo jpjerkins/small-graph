@@ -8,7 +8,7 @@ public sealed partial class RunOperations
 {
     private Task<AttemptResult> Prompted(FactoryRun run, FactoryStep step, string evidence, string folder, string prompt, CancellationToken ct) =>
         new PromptJob(agents(run.Harness ?? new()), store, questions, run.Id, folder, $"{evidence}/pause-{run.Frames[^1].Round + 1}",
-            $"{evidence}/prompt.md").RunAsync(step, prompt, run.Workspace, ct);
+            $"{evidence}/prompt.md").RunAsync(step, prompt, Folder(run), ct);
 
     private async Task<AttemptResult> ContinueAsync(FactoryRun run, FactoryStep step, string? answers, IJournal journal, CancellationToken ct)
     {
@@ -18,6 +18,8 @@ public sealed partial class RunOperations
         var folder = $"{evidence}/resume-{frame.Round}";
         frame.Pause = null;
         if (Outside(run, step, evidence) is { } outside) return Finish(run, step, folder, AttemptResult.Broken(outside), journal);
+
+        if (step.Action.Prompt is null) return await RerunAsync(run, step, pause, answers, evidence, folder, journal, ct);
 
         var previous = frame.Round == 1 ? evidence : $"{evidence}/resume-{frame.Round - 1}";
         var prompt = $"""
@@ -45,12 +47,35 @@ public sealed partial class RunOperations
         return Finish(run, step, folder, await Prompted(run, step, evidence, folder, prompt, ct), journal);
     }
 
+    /// <summary>A script or command continues by running again with the files of its pause.</summary>
+    private async Task<AttemptResult> RerunAsync(FactoryRun run, FactoryStep step, PauseRecord pause, string? answers,
+        string evidence, string folder, IJournal journal, CancellationToken ct)
+    {
+        var frame = run.Frames[^1];
+        string Full(string relative) => Path.Combine(store.RunDir(run.Id), relative);
+        store.Write(run.Id, $"{folder}/past-reports.json", PastReports(run));
+        store.Write(run.Id, $"{folder}/pause-artifacts.json",
+            JsonSerializer.Serialize(pause.Artifacts.ToDictionary(a => a.Key, a => Full(a.Value))));
+        if (answers is not null) store.Write(run.Id, $"{folder}/questions.yaml", answers);
+        store.Save(run); // from here the continuation is in flight
+        journal.Write("attempt.resumed", ("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt),
+            ("handoff", pause.Handoff), ("answers", answers is null ? null : $"{folder}/questions.yaml"));
+
+        var result = await actions.RunAsync(Invocation(run, step, evidence, folder) with
+        {
+            Handoff = Full(pause.Handoff), PauseArtifacts = Full($"{folder}/pause-artifacts.json"),
+            Answers = answers is null ? null : Full($"{folder}/questions.yaml"),
+        }, ct);
+        return Finish(run, step, folder, result, journal);
+    }
+
     /// <summary>Records how an invocation ended; <paramref name="folder"/> holds its report.</summary>
     private AttemptResult Finish(FactoryRun run, FactoryStep step, string folder, AttemptResult result, IJournal journal)
     {
         var frame = run.Frames[^1];
         if (result.State != AttemptState.Failed && Outside(run, step, Evidence(frame, step)) is { } outside)
             result = AttemptResult.Broken(outside);
+        if (result is { State: AttemptState.Complete, Folder: { } moved }) run.CurrentFolder = moved;
         if (result.State != AttemptState.Paused) Ended(journal, frame, step, result);
         else
         {
@@ -66,8 +91,22 @@ public sealed partial class RunOperations
             journal.Write("attempt.paused", ("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt),
                 ("outcome", result.Outcome), ("artifacts", result.Artifacts));
         }
-        if (result.Outcome is not null) run.Reports.Add($"{folder}/report.json"); // a named outcome always has one
+        if (result.Outcome is not null) // a named outcome always has a report
+        {
+            Classify(run.Id, $"{folder}/report.json", result);
+            run.Reports.Add($"{folder}/report.json");
+        }
         return result;
+    }
+
+    /// <summary>Adds what the outcome meant, so that later Actions can judge the past reports.</summary>
+    private void Classify(string runId, string path, AttemptResult result)
+    {
+        using var json = JsonDocument.Parse(store.Read(runId, path));
+        var report = new Dictionary<string, object>();
+        foreach (var p in json.RootElement.EnumerateObject()) report[p.Name] = p.Value;
+        (report["result"], report["state"]) = (Lower(result.Result), Lower(result.State));
+        store.Write(runId, path, JsonSerializer.Serialize(report));
     }
 
     private int Paused(FactoryRun run, FactoryFlow flow, IJournal journal)
@@ -83,7 +122,7 @@ public sealed partial class RunOperations
     }
 
     private IWorkspaceSnapshot Snapshot(FactoryRun run, Dictionary<string, string>? baseline = null) =>
-        snapshots.Take(run.Workspace, Path.GetDirectoryName(store.RunDir(run.Id))!, baseline);
+        snapshots.Take(Folder(run), Path.GetDirectoryName(store.RunDir(run.Id))!, baseline);
 
     private void SaveBaseline(FactoryRun run, string evidence) =>
         store.Write(run.Id, $"{evidence}/baseline.json", JsonSerializer.Serialize(Snapshot(run).Baseline));

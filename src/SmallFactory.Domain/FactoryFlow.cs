@@ -36,5 +36,8 @@ public sealed record AttemptResult(string? Outcome, ActionResult Result, Attempt
     /// <summary>Of a paused attempt: by artifact name, the saved original, relative to the Run directory.</summary>
     public IReadOnlyDictionary<string, string> Artifacts { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The working folder the report moves the Run to, if any.</summary>
+    public string? Folder { get; init; }
+
     public static AttemptResult Broken(string why) => new(null, ActionResult.Undetermined, AttemptState.Failed, why);
 }

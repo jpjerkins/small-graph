@@ -31,7 +31,16 @@ public interface IFactoryRunStore
 }
 
 /// <summary>Where one attempt runs; <see cref="Dir"/> receives its evidence.</summary>
-public sealed record ActionAttempt(FactoryStep Step, string Dir, string RunId, string IntentCopy, string Workspace);
+/// <param name="Workspace">Where the Run started; <paramref name="Folder"/> is where this attempt runs.</param>
+/// <param name="PauseDir">Receives the artifacts of a pause; <paramref name="Since"/> is the attempt's first file. Both are Run-relative.</param>
+public sealed record ActionAttempt(FactoryStep Step, string Dir, string RunId, string IntentCopy, string Workspace,
+    string Folder, string PauseDir, string Since)
+{
+    /// <summary>The saved files of the pause being resumed; null on a first run.</summary>
+    public string? Handoff { get; init; }
+    public string? Answers { get; init; }
+    public string? PauseArtifacts { get; init; }
+}
 
 public interface IActionRunner
 {

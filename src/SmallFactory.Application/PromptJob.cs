@@ -8,7 +8,7 @@ namespace SmallFactory.Application;
 public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuestions questions, string runId, string evidence,
     string pause, string since)
 {
-    public static string Render(FactoryStep step, string run, string intent, string workspace, string reports) => $"""
+    public static string Render(FactoryStep step, string run, string intent, string workspace, string folder, string reports) => $"""
         {step.Action.Prompt}
 
         ## Run context
@@ -16,7 +16,7 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
         - Run ID: `{run}`
         - Intent artifact (read-only, do not modify): `{intent}`
         - Starting folder: `{workspace}`
-        - Current folder (your working directory): `{workspace}`
+        - Current folder (your working directory): `{folder}`
         - Parameters: {JsonSerializer.Serialize(step.With)}
         - Earlier Jobs' reports, oldest first: {reports}
         """;
@@ -57,14 +57,12 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
                 additionalProperties = new { type = "string" },
                 description = "For a paused outcome: by name, the path (relative to your working directory) of each file you wrote. "
                     + string.Join("; ", action.Outcomes.Where(o => o.State == AttemptState.Paused)
-                        .Select(o => $"{o.Name} needs {string.Join(", ", Needed(o))}")),
+                        .Select(o => $"{o.Name} needs {string.Join(", ", PauseArtifacts.Needed(o))}")),
             };
         return JsonSerializer.Serialize(new { type = "object", properties, required = new[] { "outcome", "summary" }, additionalProperties = false });
     }
 
     private static bool Pauses(ActionDefinition action) => action.Outcomes.Any(o => o.State == AttemptState.Paused);
-
-    private static IEnumerable<string> Needed(ActionOutcome outcome) => (outcome.Artifacts ?? []).Prepend("handoff").Distinct();
 
     // Checked here too: not every harness enforces the schema.
     private AttemptResult Record(ActionDefinition action, JsonElement report, string workspace)
@@ -79,31 +77,11 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
         var result = new AttemptResult(outcome.Name, outcome.Result, outcome.State, summary.GetString()!);
         if (outcome.State == AttemptState.Paused)
         {
-            var (artifacts, problem) = Collect(outcome, report, workspace);
+            var (artifacts, problem) = PauseArtifacts.Collect(store, questions, runId, outcome, report, workspace, since, pause);
             if (problem is not null) return AttemptResult.Broken($"invalid pause '{outcome.Name}': {problem}");
             result = result with { Artifacts = artifacts };
         }
         store.Write(runId, $"{evidence}/report.json", report.GetRawText());
         return result;
-    }
-
-    private (Dictionary<string, string> Saved, string? Problem) Collect(ActionOutcome outcome, JsonElement report, string workspace)
-    {
-        var saved = new Dictionary<string, string>();
-        if (!report.TryGetProperty("artifacts", out var given) || given.ValueKind != JsonValueKind.Object)
-            return (saved, "it reports no artifacts");
-        var needed = Needed(outcome).ToList();
-        if (given.EnumerateObject().FirstOrDefault(p => !needed.Contains(p.Name)) is { Value.ValueKind: not JsonValueKind.Undefined } extra)
-            return (saved, $"artifact '{extra.Name}' is not declared");
-        foreach (var artifact in needed)
-        {
-            if (!given.TryGetProperty(artifact, out var path) || path.ValueKind != JsonValueKind.String)
-                return (saved, $"artifact '{artifact}' is missing");
-            var destination = $"{pause}/original/{artifact}{(artifact == "questions" ? ".yaml" : ".md")}";
-            if (store.Import(runId, workspace, path.GetString()!, since, destination) is { } problem) return (saved, problem);
-            saved[artifact] = destination;
-        }
-        return saved.TryGetValue("questions", out var list) && questions.Invalid(store.Read(runId, list)) is { } invalid
-            ? (saved, invalid) : (saved, null);
     }
 }

@@ -1,0 +1,6 @@
+script: scripts/approve-if-recovered.sh
+outcomes:
+  not-needed: { result: success, state: complete }
+  approval-required: { result: undetermined, state: paused, artifacts: [approval, questions] }
+  approved: { result: success, state: complete }
+  declined: { result: fail, state: complete }
