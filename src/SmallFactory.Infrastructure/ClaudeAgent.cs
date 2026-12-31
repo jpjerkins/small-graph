@@ -5,7 +5,7 @@ using SmallFactory.Application;
 namespace SmallFactory.Infrastructure;
 
 /// <summary>Asks Claude Code (`claude -p`). All Claude-specific details live here.</summary>
-public sealed class ClaudeAgent(string executable) : IAgent
+public sealed class ClaudeAgent(string executable, string? model = null) : IAgent
 {
     // Resolved up front: an EditWorkspace request runs with cwd = workspace.
     private readonly string _path = executable.Contains(Path.DirectorySeparatorChar) ? Path.GetFullPath(executable) : executable;
@@ -21,6 +21,7 @@ public sealed class ClaudeAgent(string executable) : IAgent
         var psi = new ProcessStartInfo(_path);
         foreach (var a in new[] { "-p", request.Prompt, "--output-format", "json", "--json-schema", request.JsonSchema })
             psi.ArgumentList.Add(a);
+        if (!string.IsNullOrWhiteSpace(model)) { psi.ArgumentList.Add("--model"); psi.ArgumentList.Add(model); }
         foreach (var a in request.Mode.Match(
                      edit =>
                      {

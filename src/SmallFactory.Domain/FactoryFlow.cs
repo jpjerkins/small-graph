@@ -4,10 +4,11 @@ public enum ActionResult { Success, Fail, Undetermined }
 
 public enum AttemptState { Complete, Failed }
 
-public sealed record ActionOutcome(string Name, ActionResult Result, AttemptState State, int? ExitCode);
+public sealed record ActionOutcome(string Name, ActionResult Result, AttemptState State, int? ExitCode, string? Description = null);
 
-/// <summary>Executable work: exactly one of <see cref="Script"/> (a full path) and <see cref="Command"/>.</summary>
-public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes);
+/// <summary>Executable work: exactly one of <see cref="Script"/> (a full path), <see cref="Command"/> and <see cref="Prompt"/> (the file's text).</summary>
+public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,
+    string? Prompt = null);
 
 /// <summary>One use of an Action, with its parameters resolved.</summary>
 public sealed record FactoryStep(ActionDefinition Action, IReadOnlyDictionary<string, string> With);

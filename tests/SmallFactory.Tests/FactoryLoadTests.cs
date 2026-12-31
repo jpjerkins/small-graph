@@ -5,23 +5,6 @@ public class FactoryLoadTests
 {
     private const string Ok = "ok: { exit-code: 0, result: success, state: complete }";
 
-    [Theory]
-    [InlineData("--agent", "codex")]
-    [InlineData("--harness", "claude")]
-    [InlineData("--model", "some-model")]
-    public async Task Run_refuses_agent_options(string option, string value)
-    {
-        using var valid = new FactoryEnv();
-        Assert.Equal(0, (await valid.RunAsync()).Code); // the option is the only problem
-
-        using var env = new FactoryEnv();
-        var (code, _, err) = await env.RunAsync(option, value);
-
-        Assert.Equal(3, code);
-        Assert.Contains(err.Split('\n'), l => l.StartsWith("error:") && l.Contains(option));
-        Assert.False(env.HasRuns);
-    }
-
     [Fact]
     public async Task Factory_root_is_the_nearest_folder_with_a_factory_file()
     {
@@ -203,7 +186,6 @@ public class FactoryLoadTests
     [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n    - call: main\n", "call")]
     [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n    - goto: main\n", "goto")]
     [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n  repair:\n    - Check\n", "repair")]
-    [InlineData("actions/Check.yaml", "prompt: prompts/check.md\noutcomes:\n  ok: { result: success, state: complete }\n", "prompt")]
     [InlineData("actions/Check.yaml", "command: exit 0\nneeds: [plan]\noutcomes:\n  " + Ok + "\n", "needs")]
     [InlineData("actions/Check.yaml", "command: exit 0\noutcomes:\n  ok: { exit-code: 0, result: success, state: complete, artifacts: [plan] }\n", "artifacts")]
     [InlineData("actions/Check.yaml", "command: exit 0\nmay-change: []\noutcomes:\n  " + Ok + "\n", "may-change")]

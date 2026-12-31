@@ -33,11 +33,12 @@ public sealed class PromptEnv : IDisposable
         var answer = protocol switch
         {
             "claude" => $"cat '{Env.Root}/reply'",
-            "codex" => $"""
+            "codex" => """
                 out=; prev=
                 for a in "$@"; do [ "$prev" = --output-last-message ] && out=$a; prev=$a; done
-                cat '{Env.Root}/reply' > "$out"
-                """ + "\nprintf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"th_1\"}' '{\"type\":\"turn.completed\"}'",
+                printf '%s\n' '{"outcome":"accepted","summary":"Looks right"}' > "$out"
+                printf '%s\n' '{"type":"thread.started","thread_id":"th_1"}' '{"type":"turn.completed"}'
+                """,
             _ => "printf '%s\\n' '{\"type\":\"text\",\"sessionID\":\"s\",\"part\":{\"type\":\"text\",\"text\":\"{\\\"outcome\\\":\\\"accepted\\\",\\\"summary\\\":\\\"ok\\\"}\"}}' '{\"type\":\"step_finish\",\"sessionID\":\"s\",\"part\":{\"reason\":\"stop\",\"cost\":0}}'",
         };
         File.WriteAllText(Harness, $"""
@@ -123,7 +124,7 @@ public sealed class PromptEnv : IDisposable
         var started = File.ReadAllLines(Path.Combine(runDir, "journal.jsonl")).Select(l => JsonDocument.Parse(l).RootElement)
             .Single(j => FactoryEnv.Event(j) == "attempt.started" && j.GetProperty("action").GetString() == "Ask");
         Assert.Contains(started.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String),
-            p => Path.Combine(runDir, p.Value.GetString()!) is var file && file.Contains("jobs/2-Ask/attempt-1/")
+            p => Path.Combine(runDir, p.Value.GetString()!) is var file && System.Text.RegularExpressions.Regex.IsMatch(file, @"jobs/\d+-Ask/attempt-1/")
                 && File.Exists(file) && File.ReadAllText(file) == prompt);
     }
 

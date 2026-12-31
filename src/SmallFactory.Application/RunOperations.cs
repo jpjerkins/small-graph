@@ -6,7 +6,7 @@ namespace SmallFactory.Application;
 
 /// <summary>Starts and resumes durable Runs; each method returns the CLI exit code.</summary>
 public sealed class RunOperations(IFactoryLoader loader, IFactoryRunStore store, IActionRunner actions,
-    TextWriter @out, TextWriter err, string factoryVersion)
+    TextWriter @out, TextWriter err, string factoryVersion, HarnessSelection harness, Func<HarnessSelection, IAgent> agents)
 {
     public async Task<int> StartAsync(string flowPath, string intentPath, string workspace, CancellationToken ct)
     {
@@ -17,7 +17,7 @@ public sealed class RunOperations(IFactoryLoader loader, IFactoryRunStore store,
         var run = new FactoryRun
         {
             Id = $"{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}-{RandomNumberGenerator.GetHexString(4, lowercase: true)}",
-            Flow = flow.Path, Workspace = workspace, FactoryVersion = factoryVersion,
+            Flow = flow.Path, Workspace = workspace, FactoryVersion = factoryVersion, Harness = harness,
         };
         using var held = store.Create(run, flow, intentPath);
         using var journal = store.OpenJournal(run.Id);
@@ -62,12 +62,24 @@ public sealed class RunOperations(IFactoryLoader loader, IFactoryRunStore store,
             var evidence = Evidence(frame, step);
             var inputs = $"{evidence}/inputs.json";
             store.Write(run.Id, inputs, JsonSerializer.Serialize(new { parameters = step.With }));
-            store.Save(run);
-            journal.Write("attempt.started", ("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt), ("inputs", inputs));
-
             var runDir = store.RunDir(run.Id);
-            var result = await actions.RunAsync(
-                new ActionAttempt(step, Path.Combine(runDir, evidence), run.Id, Path.Combine(runDir, "intent.md"), run.Workspace), ct);
+            var intent = Path.Combine(runDir, "intent.md");
+            var reports = PastReports(run.Id, flow, frame.Step);
+            store.Write(run.Id, $"{evidence}/past-reports.json", reports);
+            List<(string, object?)> started = [("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt), ("inputs", inputs)];
+            string? prompt = null;
+            if (step.Action.Prompt is not null)
+            {
+                prompt = PromptJob.Render(step, run.Id, intent, run.Workspace, reports);
+                store.Write(run.Id, $"{evidence}/prompt.md", prompt);
+                started.Add(("prompt", $"{evidence}/prompt.md"));
+            }
+            store.Save(run);
+            journal.Write("attempt.started", [.. started]);
+
+            var result = prompt is null
+                ? await actions.RunAsync(new ActionAttempt(step, Path.Combine(runDir, evidence), run.Id, intent, run.Workspace), ct)
+                : await new PromptJob(agents(run.Harness ?? new()), store, run.Id, evidence).RunAsync(step, prompt, run.Workspace, ct);
             Ended(journal, frame, step, result);
             if (result is not { Result: ActionResult.Success, State: AttemptState.Complete }) return Halt(run, step, result, journal);
 
@@ -82,7 +94,13 @@ public sealed class RunOperations(IFactoryLoader loader, IFactoryRunStore store,
         return 0;
     }
 
-    private static string Evidence(FactoryFrame frame, FactoryStep step) => $"jobs/{frame.Step + 1}-{step.Action.Name}/attempt-{frame.Attempt}";
+    private static string Evidence(FactoryFrame frame, FactoryStep step) => Evidence(frame.Step, step, frame.Attempt);
+
+    private static string Evidence(int index, FactoryStep step, int? attempt) => $"jobs/{index + 1}-{step.Action.Name}/attempt-{attempt}";
+
+    /// <summary>The completed Jobs' report files as one JSON array, oldest first. Each Job completes on its first attempt.</summary>
+    private string PastReports(string runId, FactoryFlow flow, int completed) =>
+        "[" + string.Join(",", flow.Steps.Take(completed).Select((s, i) => store.Read(runId, $"{Evidence(i, s, 1)}/report.json"))) + "]";
 
     private static string Lower(object value) => value.ToString()!.ToLowerInvariant();
 

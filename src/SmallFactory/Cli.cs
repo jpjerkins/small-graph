@@ -18,8 +18,9 @@ public static class Cli
         Usage: small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
         Claude is the default agent. The default executable is `claude`, `codex` or `opencode`, matching the agent; --harness overrides
-        only the executable. --model is for OpenCode and Codex only. Agent options are not persisted: repeat your agent flags on
-        approve or resume to reuse them.
+        only the executable. A Flow with `sequences` records the agent options at start, accepts --model for Claude too, and refuses
+        them on resume. For other Flows, --model is for OpenCode and Codex only, and agent options are not persisted: repeat your
+        agent flags on approve or resume to reuse them.
 
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
@@ -50,7 +51,7 @@ public static class Cli
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
 
         var durable = FactoryFileLoader.IsFactoryFlow(flowPath);
-        if (durable && AgentOption(opts) is { } refused) return Usage3(err, $"{refused} is not supported for a Flow with 'sequences'");
+        if (!durable && ModelProblem(opts) is { } modelProblem) return Usage3(err, modelProblem);
 
         Flow flow = null!;
         try { if (!durable) flow = FlowLoader.Load(flowPath); }
@@ -58,7 +59,7 @@ public static class Cli
         if (!File.Exists(intent)) { err.WriteLine($"error: intent file not found: {intent}"); return 3; }
         if (!Directory.Exists(workspace)) { err.WriteLine($"error: workspace directory not found: {workspace}"); return 3; }
 
-        if (durable) return await Operations(runsDir, @out, err).StartAsync(flowPath, intent, workspace, ct);
+        if (durable) return await Operations(runsDir, opts, @out, err).StartAsync(flowPath, intent, workspace, ct);
         using var http = AgentHttp();
         var result = await Engine(Agent(opts, http), runsDir, @out).RunAsync(flow, intent, workspace, ct);
         return Report(result, runsDir, @out, err);
@@ -72,8 +73,9 @@ public static class Cli
             if (format != "2") { err.WriteLine($"error: run {runId} has unknown format '{format}'"); return 3; }
             if (!resume) { err.WriteLine($"error: run {runId} cannot be approved"); return 1; }
             if (AgentOption(opts) is { } refused) return Usage3(err, $"{refused} is not supported for this Run");
-            return await Operations(runsDir, @out, err).ResumeAsync(runId, ct);
+            return await Operations(runsDir, opts, @out, err).ResumeAsync(runId, ct);
         }
+        if (ModelProblem(opts) is { } modelProblem) return Usage3(err, modelProblem);
         using var http = AgentHttp();
         var engine = Engine(Agent(opts, http), runsDir, @out);
         try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), runsDir, @out, err); }
@@ -83,9 +85,10 @@ public static class Cli
     private static string? AgentOption(Dictionary<string, string> opts) =>
         new[] { "--agent", "--harness", "--model" }.FirstOrDefault(opts.ContainsKey);
 
-    private static RunOperations Operations(string runsDir, TextWriter @out, TextWriter err) =>
+    private static RunOperations Operations(string runsDir, Dictionary<string, string> opts, TextWriter @out, TextWriter err) =>
         new(new FactoryFileLoader(), new FactoryFileStore(runsDir), new ActionRunner(), @out, err,
-            typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown");
+            typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
+            Selection(opts), h => Agent(h, AgentHttp()));
 
     private static bool LacksValue(string[] args, int i) =>
         i + 1 >= args.Length || (args[i] is "--agent" or "--model" && (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--")));
@@ -94,24 +97,31 @@ public static class Cli
     {
         var agent = opts.GetValueOrDefault("--agent") ?? "claude";
         if (agent is not ("claude" or "codex" or "opencode")) return $"invalid --agent '{agent}'; expected 'claude', 'codex' or 'opencode'";
-        return agent == "claude" && opts.ContainsKey("--model") ? "--model requires --agent opencode or codex" : null;
+        return null;
     }
+
+    // Only Flows with 'sequences' pass a model to Claude.
+    private static string? ModelProblem(Dictionary<string, string> opts) =>
+        (opts.GetValueOrDefault("--agent") ?? "claude") == "claude" && opts.ContainsKey("--model") ? "--model requires --agent opencode or codex" : null;
 
     private static HttpClient AgentHttp() => new() { Timeout = TimeSpan.FromSeconds(20) };
 
-    private static IAgent Agent(Dictionary<string, string> opts, HttpClient http)
+    private static HarnessSelection Selection(Dictionary<string, string> opts)
     {
         var agent = opts.GetValueOrDefault("--agent") ?? "claude";
         var executable = opts.GetValueOrDefault("--harness") ?? agent;
         if (executable.Contains(Path.DirectorySeparatorChar)) executable = Path.GetFullPath(executable); // the agent runs with cwd = workspace
-        var model = opts.GetValueOrDefault("--model");
-        return agent switch
-        {
-            "claude" => new ClaudeAgent(executable),
-            "codex" => new CodexAgent(executable, model),
-            _ => new OpenCodeAgent(executable, AgentCapacity.FromApi(new OpenRouterReader(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))), model),
-        };
+        return new HarnessSelection { Agent = agent, Executable = executable, Model = opts.GetValueOrDefault("--model") };
     }
+
+    private static IAgent Agent(Dictionary<string, string> opts, HttpClient http) => Agent(Selection(opts), http);
+
+    private static IAgent Agent(HarnessSelection h, HttpClient http) => h.Agent switch
+    {
+        "claude" => new ClaudeAgent(h.Executable, h.Model),
+        "codex" => new CodexAgent(h.Executable, h.Model),
+        _ => new OpenCodeAgent(h.Executable, AgentCapacity.FromApi(new OpenRouterReader(http, Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"))), h.Model),
+    };
 
     private static FlowEngine Engine(IAgent agent, string runsDir, TextWriter @out) =>
         new(new AgenticRunner(agent), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
@@ -165,7 +175,7 @@ public static class Cli
             if (LacksValue(args, i)) return Usage3(err, $"option {args[i]} needs a value");
             opts[args[i]] = args[i + 1];
         }
-        if (AgentProblem(opts) is { } problem) return Usage3(err, problem);
+        if ((AgentProblem(opts) ?? ModelProblem(opts)) is { } problem) return Usage3(err, problem);
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var store = new FileRunStore(runsDir);
         if (propose)
