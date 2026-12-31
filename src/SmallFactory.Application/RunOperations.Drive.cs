@@ -6,9 +6,10 @@ namespace SmallFactory.Application;
 /// <summary>Walks the Sequences: runs Steps, applies handlers, calls and returns.</summary>
 public sealed partial class RunOperations
 {
-    private async Task<int> DriveAsync(FactoryRun run, FactoryFlow flow, IJournal journal, CancellationToken ct)
+    private async Task<int> DriveAsync(FactoryRun run, FactoryFlow flow, IJournal journal, CancellationToken ct,
+        string? answers = null)
     {
-        while (run.Status != "completed")
+        while (run.Status == "running")
         {
             if (ct.IsCancellationRequested) { @out.WriteLine($"Run {run.Id} interrupted"); return 130; }
             var frame = run.Frames[^1];
@@ -16,12 +17,25 @@ public sealed partial class RunOperations
             if (node is FactoryCall call) { Push(run, call.Sequence); continue; }
 
             var step = (FactoryStep)node;
-            var result = await AttemptAsync(run, step, journal, ct);
+            var result = frame.Pause is null
+                ? await AttemptAsync(run, step, journal, ct)
+                : await ContinueAsync(run, step, answers, journal, ct);
+            answers = null; // they belong to the one pause this process resumed
             var handler = result.Outcome is { } name ? step.Handlers.GetValueOrDefault(name) : null;
             // Out of retries: no call either, and no handler of a lower scope.
-            if (handler?.Then == Disposition.Retry && frame.Retries >= step.Retries) handler = null;
-            if (handler is null && result is not { Result: ActionResult.Success, State: AttemptState.Complete })
+            var exhausted = handler?.Then == Disposition.Retry && frame.Retries >= step.Retries;
+            if (exhausted) handler = null;
+            var paused = result.State == AttemptState.Paused && !exhausted;
+            if (handler is null && !paused && result is not { Result: ActionResult.Success, State: AttemptState.Complete })
                 return Halt(run, step, result, journal);
+            // Nobody to call first: the operator is next.
+            if (paused && (handler is null || handler is { Then: Disposition.Resume, Call: null }))
+            {
+                run.Status = "paused";
+                store.Save(run);
+                continue;
+            }
+            if (handler?.Then != Disposition.Resume) frame.Pause = null;
 
             var progress = $"{Position(flow, frame)} {step.Action.Name}: {result.Outcome}";
             if (handler?.Call is { } target)
@@ -43,6 +57,7 @@ public sealed partial class RunOperations
             store.Save(run);
             @out.WriteLine(then == Disposition.Retry ? $"{progress} → retry" : progress);
         }
+        if (run.Status == "paused") return Paused(run, flow, journal);
         journal.Write("run.completed", ("run", run.Id));
         @out.WriteLine($"Run {run.Id} completed");
         return 0;
@@ -52,6 +67,7 @@ public sealed partial class RunOperations
     {
         var frame = run.Frames[^1];
         frame.Attempt = frame.Retries + 1;
+        (frame.Round, frame.Pause) = (0, null);
         var evidence = Evidence(frame, step);
         var inputs = $"{evidence}/inputs.json";
         store.Write(run.Id, inputs, JsonSerializer.Serialize(new { parameters = step.With }));
@@ -67,15 +83,15 @@ public sealed partial class RunOperations
             store.Write(run.Id, $"{evidence}/prompt.md", prompt);
             started.Add(("prompt", $"{evidence}/prompt.md"));
         }
+        if (step.Action.MayChange is not null) SaveBaseline(run, evidence);
         store.Save(run);
         journal.Write("attempt.started", [.. started]);
 
         var result = prompt is null
             ? await actions.RunAsync(new ActionAttempt(step, Path.Combine(runDir, evidence), run.Id, intent, run.Workspace), ct)
-            : await new PromptJob(agents(run.Harness ?? new()), store, run.Id, evidence).RunAsync(step, prompt, run.Workspace, ct);
-        Ended(journal, frame, step, result);
-        if (result.Outcome is not null) run.Reports.Add($"{evidence}/report.json"); // a named outcome always has one
-        return result;
+            : await Prompted(run, step, evidence, evidence, prompt, ct);
+        if (prompt is null && result.State == AttemptState.Paused) result = AttemptResult.Broken("only a prompt Action can pause");
+        return Finish(run, step, evidence, result, journal);
     }
 
     private void Push(FactoryRun run, string sequence)
@@ -107,6 +123,11 @@ public sealed partial class RunOperations
             if (then == Disposition.Fail)
                 return Halt(run, step, new AttemptResult(outcome, ActionResult.Fail, AttemptState.Complete, ""), journal);
             if (then == Disposition.Retry) { Retry(caller); return null; }
+            if (then == Disposition.Resume)
+            {
+                if (caller.Pause!.Answers is not null) run.Status = "paused";
+                return null;
+            }
         }
     }
 

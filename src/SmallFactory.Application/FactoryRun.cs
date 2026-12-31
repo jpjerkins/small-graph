@@ -12,6 +12,23 @@ public sealed class FactoryFrame
     /// <summary>With <see cref="Then"/>: the handler waiting for its call to return.</summary>
     public string? Handling { get; set; }
     public string? Then { get; set; }
+    /// <summary>How many times the current attempt has paused.</summary>
+    public int Round { get; set; }
+    /// <summary>Set only while the attempt is durably paused; cleared before it continues.</summary>
+    public PauseRecord? Pause { get; set; }
+}
+
+/// <summary>One pause round; the paths are relative to the Run directory.</summary>
+public sealed class PauseRecord
+{
+    public string Result { get; set; } = "";
+    public string Handoff { get; set; } = "";
+    /// <summary>The original questions, never edited; null for a pause without questions.</summary>
+    public string? Questions { get; set; }
+    /// <summary>The copy the operator edits.</summary>
+    public string? Answers { get; set; }
+    /// <summary>The original copy of every artifact the round reported, by name.</summary>
+    public Dictionary<string, string> Artifacts { get; set; } = [];
 }
 
 /// <summary>The agent a Run's prompt Actions use, fixed at start. A null <see cref="Model"/> is left to the harness.</summary>

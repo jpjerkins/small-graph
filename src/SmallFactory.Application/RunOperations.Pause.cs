@@ -1,0 +1,101 @@
+using System.Text.Json;
+using SmallFactory.Domain;
+
+namespace SmallFactory.Application;
+
+/// <summary>Pausing an attempt, continuing it, and keeping it within `may-change`.</summary>
+public sealed partial class RunOperations
+{
+    private Task<AttemptResult> Prompted(FactoryRun run, FactoryStep step, string evidence, string folder, string prompt, CancellationToken ct) =>
+        new PromptJob(agents(run.Harness ?? new()), store, questions, run.Id, folder, $"{evidence}/pause-{run.Frames[^1].Round + 1}",
+            $"{evidence}/prompt.md").RunAsync(step, prompt, run.Workspace, ct);
+
+    private async Task<AttemptResult> ContinueAsync(FactoryRun run, FactoryStep step, string? answers, IJournal journal, CancellationToken ct)
+    {
+        var frame = run.Frames[^1];
+        var pause = frame.Pause!;
+        var evidence = Evidence(frame, step);
+        var folder = $"{evidence}/resume-{frame.Round}";
+        frame.Pause = null;
+        if (Outside(run, step, evidence) is { } outside) return Finish(run, step, folder, AttemptResult.Broken(outside), journal);
+
+        var previous = frame.Round == 1 ? evidence : $"{evidence}/resume-{frame.Round - 1}";
+        var prompt = $"""
+            {store.Read(run.Id, $"{previous}/prompt.md")}
+
+            ## Resumed after a pause
+
+            You paused this attempt. Continue it from your handoff:
+
+            {store.Read(run.Id, pause.Handoff)}
+            """;
+        List<(string, object?)> resumed = [("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt),
+            ("handoff", pause.Handoff)];
+        if (answers is not null)
+        {
+            store.Write(run.Id, $"{folder}/questions.yaml", answers);
+            prompt += $"\n\n### Answered questions\n\n{answers}";
+            resumed.Add(("answers", $"{folder}/questions.yaml"));
+        }
+        store.Write(run.Id, $"{folder}/prompt.md", prompt);
+        resumed.Add(("prompt", $"{folder}/prompt.md"));
+        store.Save(run); // from here the continuation is in flight
+        journal.Write("attempt.resumed", [.. resumed]);
+
+        return Finish(run, step, folder, await Prompted(run, step, evidence, folder, prompt, ct), journal);
+    }
+
+    /// <summary>Records how an invocation ended; <paramref name="folder"/> holds its report.</summary>
+    private AttemptResult Finish(FactoryRun run, FactoryStep step, string folder, AttemptResult result, IJournal journal)
+    {
+        var frame = run.Frames[^1];
+        if (result.State != AttemptState.Failed && Outside(run, step, Evidence(frame, step)) is { } outside)
+            result = AttemptResult.Broken(outside);
+        if (result.State != AttemptState.Paused) Ended(journal, frame, step, result);
+        else
+        {
+            frame.Round++;
+            var list = result.Artifacts.GetValueOrDefault("questions");
+            var editable = list is null ? null : $"{Evidence(frame, step)}/pause-{frame.Round}/questions.yaml";
+            if (editable is not null) store.Write(run.Id, editable, store.Read(run.Id, list!));
+            frame.Pause = new PauseRecord
+            {
+                Result = Lower(result.Result), Handoff = result.Artifacts["handoff"], Questions = list, Answers = editable,
+                Artifacts = new(result.Artifacts),
+            };
+            journal.Write("attempt.paused", ("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt),
+                ("outcome", result.Outcome), ("artifacts", result.Artifacts));
+        }
+        if (result.Outcome is not null) run.Reports.Add($"{folder}/report.json"); // a named outcome always has one
+        return result;
+    }
+
+    private int Paused(FactoryRun run, FactoryFlow flow, IJournal journal)
+    {
+        var frame = run.Frames[^1];
+        var step = (FactoryStep)flow.Sequences[frame.Sequence][frame.Step];
+        journal.Write("run.paused", ("run", run.Id), ("step", frame.Step + 1), ("action", step.Action.Name));
+        @out.WriteLine($"Run {run.Id} paused at step {frame.Step + 1} {step.Action.Name}");
+        if (frame.Pause!.Answers is { } editable)
+            @out.WriteLine($"Answer the questions in {Path.Combine(store.RunDir(run.Id), editable)}");
+        @out.WriteLine($"Then: small-graph resume {run.Id}{resumeOptions}");
+        return frame.Pause.Result == Lower(ActionResult.Fail) ? 1 : 0;
+    }
+
+    private IWorkspaceSnapshot Snapshot(FactoryRun run, Dictionary<string, string>? baseline = null) =>
+        snapshots.Take(run.Workspace, Path.GetDirectoryName(store.RunDir(run.Id))!, baseline);
+
+    private void SaveBaseline(FactoryRun run, string evidence) =>
+        store.Write(run.Id, $"{evidence}/baseline.json", JsonSerializer.Serialize(Snapshot(run).Baseline));
+
+    /// <returns>What changed since the attempt began that `may-change` does not allow, or null.</returns>
+    private string? Outside(FactoryRun run, FactoryStep step, string evidence)
+    {
+        if (step.Action.MayChange is not { } allowed) return null;
+        var baseline = JsonSerializer.Deserialize<Dictionary<string, string>>(store.Read(run.Id, $"{evidence}/baseline.json"));
+        var changes = Snapshot(run, baseline).ChangesNow();
+        var outside = changes.Added.Concat(changes.Modified).Concat(changes.Deleted)
+            .Where(f => !allowed.Any(a => a.EndsWith('/') ? f.StartsWith(a, StringComparison.Ordinal) : f == a)).ToList();
+        return outside.Count == 0 ? null : $"changed outside may-change: {string.Join(", ", outside)}";
+    }
+}

@@ -66,6 +66,36 @@ public sealed class FactoryFileStore(string runsDir) : IFactoryRunStore
 
     public string Read(string runId, string relativePath) => File.ReadAllText(Path.Combine(RunDir(runId), relativePath));
 
+    public string? Import(string runId, string folder, string path, string since, string destination)
+    {
+        if (Path.IsPathRooted(path) || path.Split('/', '\\').Contains("..")) return $"{path} is not a relative path inside the folder";
+        try
+        {
+            // Links are followed, so that none of them leads out of the folder.
+            var root = Resolve(folder);
+            var full = Resolve(Path.Combine(folder, path));
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return $"{path} is outside the folder";
+            if (!File.Exists(full)) return $"{path} is not an existing file";
+            if (File.GetLastWriteTimeUtc(full) < File.GetLastWriteTimeUtc(Path.Combine(RunDir(runId), since)))
+                return $"{path} was not written by this attempt";
+            Write(runId, destination, File.ReadAllText(full));
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return $"{path}: {e.Message}"; }
+    }
+
+    private static string Resolve(string path)
+    {
+        var resolved = Path.GetPathRoot(Path.GetFullPath(path))!;
+        foreach (var part in Path.GetFullPath(path)[resolved.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            resolved = Path.Combine(resolved, part);
+            FileSystemInfo info = Directory.Exists(resolved) ? new DirectoryInfo(resolved) : new FileInfo(resolved);
+            if (info.LinkTarget is not null) resolved = info.ResolveLinkTarget(true)!.FullName;
+        }
+        return resolved;
+    }
+
     public void Write(string runId, string relativePath, string text)
     {
         var path = Path.Combine(RunDir(runId), relativePath);

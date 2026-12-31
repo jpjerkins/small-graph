@@ -88,7 +88,8 @@ public static class Cli
     private static RunOperations Operations(string runsDir, Dictionary<string, string> opts, TextWriter @out, TextWriter err) =>
         new(new FactoryFileLoader(), new FactoryFileStore(runsDir), new ActionRunner(), @out, err,
             typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
-            Selection(opts), h => Agent(h, AgentHttp()));
+            Selection(opts), h => Agent(h, AgentHttp()),
+            new FileWorkspaceSnapshots(), new QuestionAnswers(), RunsDirOption(runsDir));
 
     private static bool LacksValue(string[] args, int i) =>
         i + 1 >= args.Length || (args[i] is "--agent" or "--model" && (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--")));

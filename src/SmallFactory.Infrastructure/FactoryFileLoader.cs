@@ -34,8 +34,8 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
         if (name.Contains('/') || name.Contains('\\')) throw new InvalidFlowException($"invalid Action name '{name}': it is not a file name");
         var relative = Path.Combine("actions", name + ".yaml");
         var yaml = new FactoryYaml(Path.Combine(root, relative));
-        var keys = yaml.Map(yaml.Root(), "the Action", ["script", "command", "prompt", "outcomes", "timeout", "parameters"],
-            "needs", "may-change", "changes-folder").ToDictionary(k => k.Key, k => k.Value);
+        var keys = yaml.Map(yaml.Root(), "the Action", ["script", "command", "prompt", "outcomes", "timeout", "parameters", "may-change"],
+            "needs", "changes-folder").ToDictionary(k => k.Key, k => k.Value);
         files.Add(relative);
 
         if (new[] { "script", "command", "prompt" }.Count(keys.ContainsKey) != 1)
@@ -73,7 +73,14 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
         var timeout = keys.TryGetValue("timeout", out var t) ? Timeout(yaml, t) : TimeSpan.FromMinutes(30);
         var outcomes = Outcomes(yaml, keys.GetValueOrDefault("outcomes"));
         if (prompt is not null && outcomes.Any(o => o.ExitCode is not null)) throw yaml.Invalid("a prompt outcome cannot have an exit-code");
-        return (new ActionDefinition(name, script, command, timeout, outcomes, prompt), parameters);
+        List<string>? mayChange = null;
+        if (keys.TryGetValue("may-change", out var m))
+        {
+            mayChange = Names(yaml, m, "may-change");
+            if (mayChange.FirstOrDefault(p => Path.IsPathRooted(p) || p.Split('/').Any(s => s is "." or "..")) is { } outside)
+                throw yaml.Invalid($"may-change {outside} is not a plain workspace-relative path");
+        }
+        return (new ActionDefinition(name, script, command, timeout, outcomes, prompt, mayChange), parameters);
     }
 
     // Even a path that comes back in would miss the pinned copy, which has another folder name.
@@ -103,7 +110,7 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
     {
         var outcomes = yaml.Map(node, "outcomes").Select(o =>
         {
-            var keys = yaml.Map(o.Value, $"outcome {o.Key}", ["result", "state", "description", "exit-code"], "artifacts")
+            var keys = yaml.Map(o.Value, $"outcome {o.Key}", ["result", "state", "description", "exit-code", "artifacts"])
                 .ToDictionary(k => k.Key, k => k.Value);
             string Required(string key) => keys.TryGetValue(key, out var v) ? yaml.Text(v, key) : throw yaml.Invalid($"outcome {o.Key} needs a {key}");
             var result = Required("result") switch
@@ -113,16 +120,19 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
             };
             var state = Required("state") switch
             {
-                "complete" => AttemptState.Complete, "failed" => AttemptState.Failed, "paused" => throw yaml.Unsupported("state: paused"),
+                "complete" => AttemptState.Complete, "failed" => AttemptState.Failed, "paused" => AttemptState.Paused,
                 var other => throw yaml.Invalid($"invalid state '{other}'"),
             };
             if (state == AttemptState.Failed && result == ActionResult.Success) throw yaml.Invalid("state: failed cannot have result: success");
+            if (state == AttemptState.Paused && result == ActionResult.Success) throw yaml.Invalid("state: paused cannot have result: success");
+            var artifacts = keys.TryGetValue("artifacts", out var a) ? Names(yaml, a, "artifacts") : null;
+            if (artifacts?.FirstOrDefault(n => !ParameterName().IsMatch(n)) is { } bad) throw yaml.Invalid($"invalid artifact name '{bad}'");
             int? exit = null;
             if (keys.TryGetValue("exit-code", out var e))
                 exit = byte.TryParse(yaml.Text(e, "exit-code"), NumberStyles.None, CultureInfo.InvariantCulture, out var code)
                     ? code : throw yaml.Invalid("exit-code must be a number from 0 to 255");
             var description = keys.TryGetValue("description", out var d) && !FactoryYaml.IsNull(d) ? yaml.Text(d, "description") : null;
-            return new ActionOutcome(o.Key, result, state, exit, description);
+            return new ActionOutcome(o.Key, result, state, exit, description, artifacts);
         }).ToList();
 
         if (outcomes.Count == 0) throw yaml.Invalid("an Action needs at least one outcome");
@@ -131,6 +141,9 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
             throw yaml.Invalid("either every outcome has its own exit-code or none does");
         return outcomes;
     }
+
+    private static List<string> Names(FactoryYaml yaml, YamlNode node, string what) =>
+        node is YamlSequenceNode list ? list.Children.Select(c => yaml.Text(c, what)).ToList() : throw yaml.Invalid($"{what} must be a list");
 
     [GeneratedRegex(@"^([0-9]+)([smh])\z")]
     private static partial Regex Duration();

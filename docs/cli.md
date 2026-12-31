@@ -23,9 +23,11 @@ small-graph resume <run-id> [--runs-dir <dir>]
 - Every Action gets the earlier reports as a JSON array: in the prompt, or in the file named by `SMALL_GRAPH_PAST_REPORTS`.
 - Unhandled, `success` with `complete` advances and anything else halts the Run. `then: fail` halts it with exit code 1.
 - `resume` continues a Run that lost its process between Steps. If it was lost during a Step, that attempt is recorded as `failed` and the Run halts.
+- A prompt Action outcome with `state: paused` must report `artifacts.handoff` (and `questions` if the outcome lists it). The Run becomes `paused`; edit only `status`, `recipient`, `answer` and `answered_by` in the printed `questions.yaml`, then `resume` to continue the same attempt. A handler with `call` and `then: resume` runs the Sequence first.
+- `may-change` lists the workspace files and folders (ending `/`) an Action may change; anything else fails the attempt and is left on disk.
 - Exit codes: 0 completed, 1 halted or refused, 2 the last attempt `failed`, 3 invalid usage or definitions, 130 interrupted between Steps.
 
-Current limits, rejected at load as "not supported yet": `goto`, `then: resume`, `needs`, `artifacts`, `may-change`, `changes-folder` and `state: paused`. `approve` does not apply, and halted Runs do not appear in `loops list`.
+Current limits, rejected at load as "not supported yet": `goto`, `needs` and `changes-folder`. `approve` does not apply, and halted Runs do not appear in `loops list`.
 
 ## Command
 
