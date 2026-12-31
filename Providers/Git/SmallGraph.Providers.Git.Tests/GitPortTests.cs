@@ -39,7 +39,7 @@ public class GitPortTests
     public async Task OutputOfACommandFollowsIt()
     {
         using var g = new GitEnv(repo: false);
-        var r = await g.RunAsync("push", new ScriptedGit(_ => ScriptedGit.Exit(0, "", "To remote\n")));
+        var r = await g.RunAsync("push", new ScriptedGit(l => l == "push" ? ScriptedGit.Exit(0, "", "To remote\n") : null));
         Assert.Contains("$ git push\nTo remote\n", r.Output.Replace("\r\n", "\n"));
     }
 
@@ -57,7 +57,13 @@ public class GitPortTests
     public async Task UnexpectedGitExit_IsGitFailed(string command, string failing, string summary)
     {
         using var g = new GitEnv(repo: false);
-        var git = new ScriptedGit(l => l.StartsWith(failing) ? ScriptedGit.Exit(128, "", "fatal: boom\n") : null);
+        // Clean-up only removes what exists, so its cases need the worktree and branch present.
+        var cleaning = command == "clean-up-worktree";
+        if (cleaning) Directory.CreateDirectory(g.WorktreePath);
+        var git = new ScriptedGit(l => l.StartsWith(failing) ? ScriptedGit.Exit(128, "", "fatal: boom\n")
+            : cleaning && l.StartsWith("worktree list") ? ScriptedGit.Exit(0, $"worktree {g.WorktreePath}\n")
+            : cleaning && l.StartsWith("rev-parse --verify") ? ScriptedGit.Exit(0, "abc123\n")
+            : null);
 
         var r = await g.RunAsync(command, git);
 

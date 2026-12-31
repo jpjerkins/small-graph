@@ -13,7 +13,8 @@ public sealed class ScriptedGit(Func<string, GitResult?>? script = null) : IGit
     }
 
     private static GitResult Healthy(string line) =>
-        line.StartsWith("rev-parse --verify --quiet") || line == "diff --cached --quiet" ? Exit(1)
+        line.Contains("@{") || line.Contains("MERGE_HEAD") || line.StartsWith("merge-base --is-ancestor") ? Exit(1)
+        : line.StartsWith("rev-parse --verify --quiet") || line == "diff --cached --quiet" ? Exit(1)
         : line == "rev-parse --abbrev-ref HEAD" ? Exit(0, "main\n")
         : line == "symbolic-ref refs/remotes/origin/HEAD" ? Exit(0, "refs/remotes/origin/main\n")
         : line.StartsWith("rev-parse") ? Exit(0, "abc123\n")

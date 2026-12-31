@@ -17,6 +17,8 @@ public static class Cli
 
         Usage: small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
+        Usage: small-graph retry <run-id> [--runs-dir <dir>] [--reason <text>]
+
         Claude is the default agent. The default executable is `claude`, `codex` or `opencode`, matching the agent; --harness overrides
         only the executable. A Flow with `sequences` records the agent options at start, accepts --model for Claude too, and refuses
         them on resume. For other Flows, --model is for OpenCode and Codex only, and agent options are not persisted: repeat your
@@ -30,6 +32,7 @@ public static class Cli
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
         if (args.Length > 0 && args[0] == "loops") return await LoopsCommand(args, @out, err, ct);
         if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
+        if (args.Length > 0 && args[0] == "retry") return await RetryCommand(args, @out, err, ct);
         var approve = args.Length > 0 && args[0] is "approve" or "resume";
         if (approve && (args.Length < 2 || args[1].StartsWith("--"))) return Usage3(err, $"{args[0]} needs a run id");
         var opts = new Dictionary<string, string>();
@@ -80,6 +83,27 @@ public static class Cli
         var engine = Engine(Agent(opts, http), runsDir, @out);
         try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), runsDir, @out, err); }
         catch (ApprovalRefusedException e) { err.WriteLine($"error: {e.Message}"); return e.Code; }
+    }
+
+    private static async Task<int> RetryCommand(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
+    {
+        if (args.Length < 2 || args[1].StartsWith("--")) return Usage3(err, "retry needs a run id");
+        var opts = new Dictionary<string, string>();
+        for (var i = 2; i < args.Length; i += 2)
+        {
+            if (args[i] is "--agent" or "--harness" or "--model") return Usage3(err, $"{args[i]} is not supported by retry");
+            if (args[i] is not ("--runs-dir" or "--reason")) return Usage3(err, $"unknown option '{args[i]}'");
+            if (LacksValue(args, i)) return Usage3(err, $"option {args[i]} needs a value");
+            opts[args[i]] = args[i + 1];
+        }
+        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
+        var format = new FactoryFileStore(runsDir).Format(args[1]);
+        if (format != "2")
+        {
+            err.WriteLine(format is null ? $"error: no such durable run '{args[1]}'" : $"error: run {args[1]} has unknown format '{format}'");
+            return 3;
+        }
+        return await Operations(runsDir, opts, @out, err).RetryAsync(args[1], opts.GetValueOrDefault("--reason"), ct);
     }
 
     private static string? AgentOption(Dictionary<string, string> opts) =>

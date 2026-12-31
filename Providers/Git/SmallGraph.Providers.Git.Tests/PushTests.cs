@@ -20,6 +20,8 @@ public class PushTests
     public async Task IsPlainGitPush_AndDoesNotStageOrCommit()
     {
         using var g = new GitEnv();
+        g.Write("b.txt", "b\n");
+        g.CommitAll("local");
         g.Write("uncommitted.txt", "u\n");
         var before = g.Head();
         var r = await Push(g);
@@ -28,6 +30,31 @@ public class PushTests
             Assert.DoesNotContain(bad, r.Output);
         Assert.Equal(before, g.Head());
         Assert.Contains("uncommitted.txt", GitEnv.Git(g.Ws, "status", "--porcelain"));
+    }
+
+    [Theory]
+    [InlineData(false)] // upstream equals HEAD
+    [InlineData(true)]  // upstream contains HEAD
+    public async Task UpstreamAlreadyHasHead_IsPushedWithoutPushing(bool upstreamAhead)
+    {
+        using var g = new GitEnv();
+        if (upstreamAhead)
+        {
+            var other = Path.Combine(g.Root, "other");
+            GitEnv.Git(g.Root, "clone", "-q", g.Remote, other);
+            File.WriteAllText(Path.Combine(other, "o.txt"), "o\n");
+            GitEnv.Git(other, "add", "-A");
+            GitEnv.Git(other, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "o");
+            GitEnv.Git(other, "push", "-q");
+            GitEnv.Git(g.Ws, "fetch", "-q");
+        }
+        var remote = g.RemoteHead();
+
+        var r = await Push(g);
+
+        r.Is("pushed", 0);
+        Assert.DoesNotContain("$ git push", r.Output);
+        Assert.Equal(remote, g.RemoteHead());
     }
 
     [Fact]
