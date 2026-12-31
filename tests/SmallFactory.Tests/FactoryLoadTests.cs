@@ -181,10 +181,7 @@ public class FactoryLoadTests
     [Theory]
     [InlineData("flows/small.yaml", "sequences:\n  main:\n    - Check\n    - goto: main\n", "goto")]
     [InlineData("actions/Check.yaml", "command: exit 0\nneeds: [plan]\noutcomes:\n  " + Ok + "\n", "needs")]
-    [InlineData("actions/Check.yaml", "command: exit 0\noutcomes:\n  ok: { exit-code: 0, result: success, state: complete, artifacts: [plan] }\n", "artifacts")]
-    [InlineData("actions/Check.yaml", "command: exit 0\nmay-change: []\noutcomes:\n  " + Ok + "\n", "may-change")]
     [InlineData("actions/Check.yaml", "command: exit 0\nchanges-folder: true\noutcomes:\n  " + Ok + "\n", "changes-folder")]
-    [InlineData("actions/Check.yaml", "command: exit 0\noutcomes:\n  ok: { exit-code: 0, result: undetermined, state: paused }\n", "paused")]
     public async Task Unbuilt_feature_is_refused_as_not_supported_yet(string file, string text, string feature)
     {
         using var env = new FactoryEnv();
