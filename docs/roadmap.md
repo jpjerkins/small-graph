@@ -20,13 +20,11 @@ A few MacBook Runs show what that made possible:
 
 Small-graph used its own Flows to put Domain, Application, and Infrastructure into separate projects with compiler-enforced dependency direction. Run `20261205T051335Z-deea` removed the temporary migration checks and kept the assembly-reference guards. The agent port subsequently supported Claude Code, OpenCode, and Codex behind the same runner. The original slice history is available with `git show 9bc529a:docs/onion-migration.md`.
 
-## Milestone 3 · Durable, outcome-driven execution — Next
+## Milestone 3 · Durable, outcome-driven execution — Done
 
 A code-change Run can recover from a failed verification, pause when repair needs an answer, survive process loss, resume the repair, and retry verification. The operator can see what happened, what still needs a decision, and what to do next.
 
 Use [code-change-v4](../flows/code-change-v4.yaml) as the migration target from the first slice. Its recovery paths can send work back to earlier stages, and a recovered candidate needs approval before publication. Preserve both behaviors under the [execution model](small-graph-execution-model.md) adopted in [LADR-001](%20LADRs/LADR-001-outcome-driven-execution.md).
-
-**Until Milestone 3 is complete, run the factory from the stable clone.** Make sure a pre-Milestone 3 clone exists at `~/.local/share/small-graph-stable/`, install `small-graph` from it (`scripts/install.sh` there), and pass its Flow definitions to every Run, for example `--flow ~/.local/share/small-graph-stable/flows/code-change-v4.yaml`. This checkout's Flows and engine are under construction.
 
 ### Slices
 
@@ -50,9 +48,10 @@ Update each row with its status and evidence as it lands. Use a Run ID or commit
 | 3.6d | Dogfood v4 and compare the models | Dogfood v4 on the new engine: verification fails, nested repair asks a question, the process is lost, an answer arrives, repair resumes, verification retries, and the Run completes. Confirm outstanding dispositions survive and resolve. Record the evidence and compare YAML footprint, author-visible concepts, kernel special cases, and operator intervention with the old model. | Done | Run `20270101T043747Z-8434`; [evidence](dogfood-v4-new-engine.md) |
 | 3.6e | Migrate the other shipped Flows | Give remaining existing Actions external definitions and declared outcomes, and migrate the other shipped Flows to the new engine. Keep code-change v1–v4 runnable in teaching order, with each focused on its intended capability. Update affected Flow documentation and teaching material. | Done | `49f5784` (Run `20270101T045853Z-6cb0`) |
 | 3.6f | Preserve Open Loop guidance | Shipped Actions provide guidance that prints when a Run halts or pauses on the relevant outcome. `loops propose` retains agent-generated recommendations for legacy Open Loops without the hard-coded Git and coding recovery recipe. Cross-run dispositions do not need a separate Open Loop identity. | Done | `d8db08c` (Run `20270101T060207Z-a30f`) |
+| 3.6g | Cut over to one engine (split into 3.6g-1 to 3.6g-3) | The legacy engine is gone, including `flows/cleanup-v4.policy.json`, `refactor-v4.policy.json`, `reorganize-v4.policy.json` and the legacy fixtures, and the docs describe the result. | Done | Rows below |
 | 3.6g-1 | Refuse legacy Runs and document cutover | Document finishing or abandoning waiting Runs and closing Open Loops with the `pre-sequences` tag on every machine before installing the new version (`docs/cutover-pre-sequences.md`). Leave old Run records untouched as history; refuse `resume`, `approve`, and `retry` on them and name the `pre-sequences` tag to use instead. | Done | `77192b4` (Run `20270101T162643Z-b40a`) |
 | 3.6g-2 | Retire legacy engine, routing, built-in Actions, and `approve` | Remove the old engine, `steps:` and old recovery syntax, RulesEngine routing and package, and `approve`; require `sequences:` on `small-graph run`. Remove built-in Action names and remaining Git and coding knowledge from the kernel, including `GitCommands`, legacy runners, Flow loader, and unused `RunRecord` / `IRunStore` members while keeping `small-graph loops` working. Also remove all `flows/*.policy.json` files and the legacy fixture snapshots (`tests/SmallFactory.Tests/Fixtures/legacy-v1-v3/` and `legacy-v4/`). | Done | `8b22690` (Run `20270101T171014Z-6802`) |
-| 3.6g-3 | Update documentation for cutover | Update documentation for the single supported execution model and tag the last pre-sequences release manually on cutover. | Planned | — |
+| 3.6g-3 | Update documentation for cutover | Update documentation for the single supported execution model and tag the last pre-sequences release manually on cutover. | Done | Run `20270101T180537Z-bb26` |
 
 ## Milestone 4 · Submit work and walk away — Planned
 

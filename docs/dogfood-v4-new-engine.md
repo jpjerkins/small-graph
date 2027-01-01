@@ -1,5 +1,7 @@
 # Dogfooding `code-change-v4` on the new engine (slice 3.6d)
 
+> Historical record. Since slices 3.6g-1 and 3.6g-2 the legacy engine, `approve` and the need for the stable clone are gone; present-tense statements below describe the time of the Run.
+
 The new-engine counterpart to [dogfood-v4.md](dogfood-v4.md), and the validation
 exercise named in [LADR-001](%20LADRs/LADR-001-outcome-driven-execution.md).
 Run on 2027-01-01 against this checkout's engine (`flows/code-change-v4.yaml`,

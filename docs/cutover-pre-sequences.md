@@ -1,7 +1,8 @@
 # Cutover: `pre-sequences`
 
 The new version cannot continue a legacy Run (one whose `run.yaml` has no `format` field).
-`approve`, `resume` and `retry` refuse it with exit code 3.
+`resume` and `retry` refuse it with exit code 3 and name the `pre-sequences` tag.
+`approve` has been removed: it fails with `unknown command 'approve'`, exit code 3.
 
 ## Before installing the new version
 
