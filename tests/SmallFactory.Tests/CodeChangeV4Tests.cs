@@ -22,17 +22,37 @@ public partial class CodeChangeV4Tests
 
     // ---- definitions ----
 
+    private static List<FactoryStep> AllSteps() =>
+        new FactoryFileLoader().Load(V4).Sequences.Values.SelectMany(n => n).OfType<FactoryStep>().ToList();
+
+    /// <summary>The first Step a handler's call runs.</summary>
+    private static FactoryStep Called(FactoryFlow flow, FactoryStep step, string outcome)
+    {
+        var node = flow.Sequences[Assert.IsType<string>(step.Handlers[outcome].Call)][0];
+        while (node is FactoryCall call) node = flow.Sequences[call.Sequence][0];
+        return Assert.IsType<FactoryStep>(node);
+    }
+
     [Fact]
-    public void V4_IsAFactoryFlow_WithOneMainSequence_AndNoHandlers()
+    public void V4_IsAFactoryFlow_WithRecoverySequencesAndHandlers()
     {
         Assert.True(FactoryFileLoader.IsFactoryFlow(V4));
 
         var flow = new FactoryFileLoader().Load(V4);
 
-        Assert.Equal(["main"], flow.Sequences.Keys);
-        var steps = MainSteps();
+        var steps = flow.Sequences["main"].Select(n => Assert.IsType<FactoryStep>(n)).ToList();
         Assert.Equal(Steps, steps.Select(s => s.Action.Name));
-        Assert.All(steps, s => Assert.Empty(s.Handlers));
+        Assert.Equal(
+            [
+                "BuildTests build-failed WriteTests", "CheckTests tests-failed DiagnoseTestFailure",
+                "PassTests suspected-test-defect DiagnoseTestFailure", "Verify implementation-defect PassTests",
+                "Verify test-defect DiagnoseTestFailure",
+            ],
+            steps.SelectMany(s => s.Handlers.Where(h => h.Value.Call is not null)
+                .Select(h => $"{s.Action.Name} {h.Key} {Called(flow, s, h.Key).Action.Name}")).Order(StringComparer.Ordinal));
+        var diagnose = AllSteps().First(s => s.Action.Name == "DiagnoseTestFailure");
+        Assert.Equal("RepairTests", Called(flow, diagnose, "test-defect").Action.Name);
+        Assert.Equal("PassTests", Called(flow, diagnose, "implementation-defect").Action.Name);
         Assert.Equal(["red-tests", ""], steps.Where(s => s.Action.Name == "Commit").Select(s => s.With["label"]));
         Assert.Matches(@"(?m)^on:\s*\{\s*\}", File.ReadAllText(Path.Combine(RepoRoot(), "factory.yaml")));
     }
@@ -47,6 +67,8 @@ public partial class CodeChangeV4Tests
             "factory.yaml", "flows/code-change-v4.yaml", .. Steps.Distinct().Select(a => $"actions/{a}.yaml"),
             "scripts/approve-if-recovered.sh", "flows/actions/write-tests-v2.md", "flows/actions/pass-tests-v2.md",
             "flows/actions/verify-v2.md",
+            "actions/DiagnoseTestFailure.yaml", "actions/RepairTests.yaml", "actions/CheckRed.yaml",
+            "flows/actions/diagnose-test-failure.md", "flows/actions/repair-tests.md",
         ];
         Assert.Equal(expected.Order(StringComparer.Ordinal), files.Order(StringComparer.Ordinal));
     }
@@ -74,16 +96,20 @@ public partial class CodeChangeV4Tests
     [InlineData("WriteTests", "write-tests-v2", "fail Fail Complete|pass Success Complete")]
     [InlineData("PassTests", "pass-tests-v2", "fail Fail Complete|pass Success Complete|suspected-test-defect Fail Complete")]
     [InlineData("Verify", "verify-v2", "fail Fail Complete|implementation-defect Fail Complete|pass Success Complete|test-defect Fail Complete")]
+    [InlineData("DiagnoseTestFailure", "diagnose-test-failure",
+        "ambiguous-intent Fail Complete|baseline-test-defect Fail Complete|implementation-defect Success Complete|inconclusive Fail Complete|test-defect Success Complete")]
+    [InlineData("RepairTests", "repair-tests", "blocked Undetermined Paused|fail Fail Complete|pass Success Complete")]
     public void PromptActions_AreDeclared_WithDescribedOutcomes(string name, string prompt, string outcomes)
     {
-        var action = MainSteps().Single(s => s.Action.Name == name).Action;
+        var action = AllSteps().First(s => s.Action.Name == name).Action;
 
         Assert.Equal(Prompt(prompt), action.Prompt);
         Assert.False(action.ChangesFolder);
         Assert.Equal(outcomes, Declared(action));
         Assert.All(action.Outcomes, o => Assert.False(string.IsNullOrWhiteSpace(o.Description), o.Name));
-        if (name == "Verify") Assert.Empty(Assert.IsAssignableFrom<IEnumerable<string>>(action.MayChange));
-        else Assert.Null(action.MayChange);
+        if (name == "RepairTests") Assert.Equal(["questions"], action.Outcomes.Single(o => o.Name == "blocked").Artifacts!);
+        if (name is "Verify" or "DiagnoseTestFailure") Assert.Empty(Assert.IsAssignableFrom<IEnumerable<string>>(action.MayChange));
+        else if (name != "RepairTests") Assert.Null(action.MayChange); // the Intent leaves RepairTests open
     }
 
     [Fact]
@@ -97,6 +123,19 @@ public partial class CodeChangeV4Tests
                 "coverage-dir=.small-graph-coverage", "min-line-rate=0.80",
             ],
             with.Select(p => $"{p.Key}={p.Value}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void CheckRed_IsDeclared()
+    {
+        var step = AllSteps().First(s => s.Action.Name == "CheckRed");
+
+        Assert.Equal("small-graph-dotnet check-red", step.Action.Command?.Trim());
+        Assert.Equal("git-failed Fail Failed|red-confirmed Success Complete|red-not-confirmed Fail Complete", Declared(step.Action));
+        Assert.Equal(
+            "dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory \"$SMALL_GRAPH_CHECK_RED_RESULTS\"",
+            step.With["command"]);
+        Assert.Equal("", step.With["base-commit"]);
     }
 
     private static string Declared(ActionDefinition action) => string.Join('|', action.Outcomes
@@ -131,32 +170,70 @@ public partial class CodeChangeV4Tests
         public List<string> Actions => Ended.Select(j => j.GetProperty("action").GetString()!).ToList();
         public string Last(string property) => Ended[^1].GetProperty(property).GetString()!;
 
+        /// <summary>
+        /// Scripts one Run. Each agent argument lists the outcomes of successive launches, comma separated; the last repeats.
+        /// <paramref name="repaired"/> is what a repair writes: only REPAIRED fails against the red commit.
+        /// </summary>
         public async Task RunAsync(string verify = "pass", string writeTests = "pass", string passTests = "pass",
-            string verifyShell = "", bool buildFails = false, bool testsFail = false, string lineRate = "0.95")
+            string verifyShell = "", int buildFailures = 0, int testFailures = 0, string lineRate = "0.95",
+            string diagnose = "inconclusive", string repair = "pass", string repaired = "REPAIRED", string diagnoseShell = "")
         {
             var bin = Log("fakebin");
             Directory.CreateDirectory(bin);
-            G.Env.Script(Path.Combine("fakebin", "dotnet"), $$"""
+            // `next <counter> <list>` sets v to the list's entry for this call.
+            var next = $$"""
+                next() {
+                    n=$(($(cat '{{Log("n-")}}'$1 2>/dev/null || echo 0)+1)); echo $n > '{{Log("n-")}}'$1
+                    v=$(echo "$2" | cut -d, -f$n); [ -n "$v" ] || v=${2##*,}
+                }
+                """;
+            G.Env.Script(Path.Combine("fakebin", "dotnet"), next + "\n" + $$"""
                 echo "$1 $(pwd -P)" >> '{{Log("dotnet.log")}}'
                 [ -f tests/t.txt ] || exit 1
                 case "$1" in
-                build) exit {{(buildFails ? 1 : 0)}} ;;
+                build) next build x; [ $n -gt {{buildFailures}} ] || exit 1; exit 0 ;;
                 test)
-                    [ -f src/impl.txt ] && [ {{(testsFail ? 1 : 0)}} = 0 ] || exit 1
+                    case "$*" in *LogFilePrefix=check-red*) red=1 ;; *) red= ;; esac
                     while [ $# -gt 0 ]; do [ "$1" = --results-directory ] && dir=$2; shift; done
+                    if [ -n "$red" ]; then
+                        result=Passed code=0
+                        if grep -q REPAIRED tests/t.txt && [ ! -f src/impl.txt ]; then result=Failed code=1; fi
+                        mkdir -p "$dir"
+                        printf '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testName="T.Repaired" outcome="%s"><Output><ErrorInfo><Message>EXPECTED-red-7f</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>' $result > "$dir/red.trx"
+                        exit $code
+                    fi
+                    [ -f src/impl.txt ] || exit 1
+                    next test x; [ $n -gt {{testFailures}} ] || exit 1
                     mkdir -p "$dir/a" && printf '<coverage line-rate="{{lineRate}}" />' > "$dir/a/coverage.cobertura.xml" ;;
                 *) exit 64 ;;
                 esac
                 """);
             Environment.SetEnvironmentVariable("PATH", bin + Path.PathSeparator + _path);
 
-            G.Env.Harness = G.Env.Script("scripted.sh", $$$"""
-                emit() { printf '{"type":"result","subtype":"success","is_error":false,"structured_output":{"outcome":"%s","summary":"s"}}' "$1"; }
+            var pause = PauseEnv.Write(".small-graph/repair/.gitignore", "*")
+                + PauseEnv.Write(".small-graph/repair/handoff.md", PauseEnv.HandoffText)
+                + PauseEnv.Write(".small-graph/repair/questions.yaml", PauseEnv.Questions());
+            G.Env.Harness = G.Env.Script("scripted.sh", next + "\n" + $$$"""
+                emit() { printf '{"type":"result","subtype":"success","is_error":false,"structured_output":{"outcome":"%s","summary":"s"%s}}' "$1" "${2:-}"; }
                 echo "$(pwd -P)" >> '{{{Log("harness.log")}}}'
+                # a Flow that never stops recovering fails instead of hanging the test
+                [ $(wc -l < '{{{Log("harness.log")}}}') -le 30 ] || exit 64
                 case "$2" in
-                "# /write-tests-v2"*) mkdir -p tests; echo GOOD > tests/t.txt; emit {{{writeTests}}} ;;
-                "# /pass-tests-v2"*) mkdir -p src; echo impl > src/impl.txt; emit {{{passTests}}} ;;
-                "# /verify-v2"*) {{{(verifyShell.Length > 0 ? verifyShell : ":")}}}; emit {{{verify}}} ;;
+                "# /write-tests-v2"*) next write '{{{writeTests}}}'; mkdir -p tests; echo "GOOD $n" > tests/t.txt; emit $v ;;
+                "# /pass-tests-v2"*) next pass '{{{passTests}}}'; mkdir -p src; echo "impl $n" > src/impl.txt; emit $v ;;
+                "# /verify-v2"*) {{{(verifyShell.Length > 0 ? verifyShell : ":")}}}; next verify '{{{verify}}}'; emit $v ;;
+                "# /diagnose-test-failure"*)
+                    {{{(diagnoseShell.Length > 0 ? diagnoseShell : ":")}}}; next diagnose '{{{diagnose}}}'
+                    if [ $v = test-defect ]; then emit $v ',"test-name":"T.Repaired","expected-failure":"EXPECTED-red-7f"'; else emit $v; fi ;;
+                "# /repair-tests"*)
+                    next repair '{{{repair}}}'; printf '%s' "$2" > '{{{Log("repair-prompt.log")}}}'
+                    if [ $v = blocked ]; then
+                {{{pause}}}
+                        emit blocked ',"artifacts":{"handoff":".small-graph/repair/handoff.md","questions":".small-graph/repair/questions.yaml"}'
+                    else
+                        [ $v != pass ] || echo {{{repaired}}} > tests/t.txt
+                        emit $v
+                    fi ;;
                 *) exit 64 ;;
                 esac
                 """);
@@ -206,14 +283,9 @@ public partial class CodeChangeV4Tests
     public static TheoryData<string, string, string> Halts => new()
     {
         { "write-tests", "WriteTests", "fail" },
-        { "build", "BuildTests", "build-failed" },
-        { "suspects-test", "PassTests", "suspected-test-defect" },
         { "pass-tests", "PassTests", "fail" },
-        { "tests", "CheckTests", "tests-failed" },
         { "coverage", "CheckTests", "coverage-low" },
         { "verify", "Verify", "fail" },
-        { "verify", "Verify", "test-defect" },
-        { "verify", "Verify", "implementation-defect" },
     };
 
     [Theory]
@@ -224,9 +296,7 @@ public partial class CodeChangeV4Tests
 
         await r.RunAsync(
             writeTests: what == "write-tests" ? outcome : "pass",
-            buildFails: what == "build",
-            passTests: what is "suspects-test" or "pass-tests" ? outcome : "pass",
-            testsFail: what == "tests",
+            passTests: what == "pass-tests" ? outcome : "pass",
             lineRate: what == "coverage" ? "0.50" : "0.95",
             verify: what == "verify" ? outcome : "pass");
 

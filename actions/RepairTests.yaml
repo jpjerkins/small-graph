@@ -1,0 +1,5 @@
+prompt: flows/actions/repair-tests.md
+outcomes:
+  pass: { result: success, state: complete, description: "The test or fixture is corrected." }
+  fail: { result: fail, state: complete, description: "It cannot be corrected within the rules." }
+  blocked: { result: undetermined, state: paused, artifacts: [questions], description: "A decision is needed; write the handoff and questions, then stop." }

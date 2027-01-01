@@ -1,0 +1,10 @@
+command: small-graph-dotnet check-red
+parameters:
+  command: 'dotnet test --logger ''trx;LogFilePrefix=check-red'' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"'
+  test-name: ""
+  expected-failure: ""
+  base-commit: ""
+outcomes:
+  red-confirmed: { result: success, state: complete }
+  red-not-confirmed: { result: fail, state: complete }
+  git-failed: { result: fail, state: failed }

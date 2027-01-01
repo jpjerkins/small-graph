@@ -5,7 +5,8 @@ public enum ActionResult { Success, Fail, Undetermined }
 public enum AttemptState { Complete, Failed, Paused }
 
 public sealed record ActionOutcome(string Name, ActionResult Result, AttemptState State, int? ExitCode, string? Description = null,
-    IReadOnlyList<string>? Artifacts = null);
+    IReadOnlyList<string>? Artifacts = null,
+    IReadOnlyList<string>? Outputs = null);
 
 /// <summary>Executable work: exactly one of <see cref="Script"/> (a full path), <see cref="Command"/> and <see cref="Prompt"/> (the file's text).</summary>
 public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,
@@ -18,9 +19,11 @@ public sealed record Handler(string? Call, Disposition Then);
 
 public abstract record FactoryNode;
 
-/// <summary>One use of an Action, with its parameters resolved. <see cref="Handlers"/> holds, by outcome, the one that applies.</summary>
+/// <summary>One use of an Action, with its parameters resolved. <see cref="Handlers"/> holds, by outcome, the one that applies.
+/// <see cref="From"/> maps a parameter to the report field that replaces its value when an earlier report has it.</summary>
 public sealed record FactoryStep(ActionDefinition Action, IReadOnlyDictionary<string, string> With,
-    IReadOnlyDictionary<string, Handler> Handlers, int Retries) : FactoryNode;
+    IReadOnlyDictionary<string, Handler> Handlers, int Retries,
+    IReadOnlyDictionary<string, string>? From = null) : FactoryNode;
 
 /// <summary>A bare call of a Sequence.</summary>
 public sealed record FactoryCall(string Sequence) : FactoryNode;

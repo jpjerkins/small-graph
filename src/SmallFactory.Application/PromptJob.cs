@@ -50,6 +50,12 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
             },
             ["summary"] = new { type = "string" },
         };
+        foreach (var field in action.Outcomes.SelectMany(o => o.Outputs ?? []).Distinct())
+            properties[field] = new
+            {
+                type = "string",
+                description = "Only for the outcome(s): " + string.Join(", ", action.Outcomes.Where(o => o.Outputs?.Contains(field) == true).Select(o => o.Name)),
+            };
         if (Pauses(action))
             properties["artifacts"] = new
             {
@@ -68,12 +74,14 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
     private AttemptResult Record(ActionDefinition action, JsonElement report, string workspace)
     {
         if (report.ValueKind != JsonValueKind.Object
-            || report.EnumerateObject().Any(p => p.Name is not ("outcome" or "summary") && !(p.Name == "artifacts" && Pauses(action)))
             || !report.TryGetProperty("outcome", out var name) || name.ValueKind != JsonValueKind.String
             || !report.TryGetProperty("summary", out var summary) || summary.ValueKind != JsonValueKind.String)
             return AttemptResult.Broken($"malformed report: {report.GetRawText()}");
         if (action.Outcomes.FirstOrDefault(o => o.Name == name.GetString()) is not { } outcome)
             return AttemptResult.Broken($"undeclared outcome '{name}'");
+        if (report.EnumerateObject().Any(p => p.Name is not ("outcome" or "summary") && !(p.Name == "artifacts" && Pauses(action))
+                && !(outcome.Outputs?.Contains(p.Name) == true && p.Value.ValueKind == JsonValueKind.String)))
+            return AttemptResult.Broken($"malformed report: {report.GetRawText()}");
         var result = new AttemptResult(outcome.Name, outcome.Result, outcome.State, summary.GetString()!);
         if (outcome.State == AttemptState.Paused)
         {
@@ -81,7 +89,10 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
             if (problem is not null) return AttemptResult.Broken($"invalid pause '{outcome.Name}': {problem}");
             result = result with { Artifacts = artifacts };
         }
-        store.Write(runId, $"{evidence}/report.json", report.GetRawText());
+        // An omitted output is recorded blank, so a later `from` cannot take it from an older report.
+        var saved = report.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+        foreach (var field in outcome.Outputs ?? []) saved.TryAdd(field, JsonSerializer.SerializeToElement(""));
+        store.Write(runId, $"{evidence}/report.json", JsonSerializer.Serialize(saved));
         return result;
     }
 }

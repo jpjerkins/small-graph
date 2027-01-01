@@ -89,18 +89,23 @@ public sealed partial class FactoryFileLoader
             if (!_actions.TryGetValue(name, out var loaded)) _actions[name] = loaded = Action(root, name, Files);
             var given = yaml.Map(set.GetValueOrDefault("with"), $"'with' of {name}")
                 .Where(p => !FactoryYaml.IsNull(p.Value))
-                .ToDictionary(p => p.Key, p => yaml.Text(p.Value, $"parameter {p.Key} of {name}"));
+                .ToDictionary(p => p.Key, p => p.Value);
+            var from = given.Where(p => p.Value is YamlMappingNode).ToDictionary(p => p.Key,
+                p => yaml.Map(p.Value, $"parameter {p.Key} of {name}", ["from"]) is [var (_, field)]
+                    ? yaml.Text(field, "from") : throw yaml.Invalid($"parameter {p.Key} of {name} needs a from"));
             if (given.Keys.FirstOrDefault(k => !loaded.Parameters.ContainsKey(k)) is { } unknown)
                 throw yaml.Invalid($"unknown parameter '{unknown}' for {name}");
             var with = loaded.Parameters.ToDictionary(p => p.Key,
-                p => given.GetValueOrDefault(p.Key) ?? p.Value ?? throw yaml.Invalid($"{name} requires parameter '{p.Key}'"));
+                p => from.ContainsKey(p.Key) ? p.Value ?? ""
+                    : given.TryGetValue(p.Key, out var v) ? yaml.Text(v, $"parameter {p.Key} of {name}")
+                    : p.Value ?? throw yaml.Invalid($"{name} requires parameter '{p.Key}'"));
 
             var retries = 1;
             if (set.TryGetValue("retries", out var r)
                 && !int.TryParse(yaml.Text(r, "retries"), NumberStyles.None, CultureInfo.InvariantCulture, out retries))
                 throw yaml.Invalid($"retries of {name} must be a whole number");
 
-            return new FactoryStep(loaded.Action, with, Effective(file, source, loaded.Action, set.GetValueOrDefault("on")), retries);
+            return new FactoryStep(loaded.Action, with, Effective(file, source, loaded.Action, set.GetValueOrDefault("on")), retries, from);
         }
 
         /// <summary>For each declared outcome, the handler of the nearest scope: Step, file, factory.</summary>

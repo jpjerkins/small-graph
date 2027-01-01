@@ -2,13 +2,52 @@ sequences:
   main:
     - MoveToWorktree
     - WriteTests
-    - BuildTests
+    - BuildTests:
+        on:
+          build-failed: { call: rewrite-tests, then: next }
     - Commit: { with: { label: red-tests } }
-    - PassTests
-    - CheckTests
-    - Verify
+    - PassTests:
+        on:
+          suspected-test-defect: { call: diagnose, then: next }
+    - CheckTests:
+        on:
+          tests-failed: { call: diagnose, then: retry }
+    - Verify:
+        on:
+          test-defect: { call: diagnose-and-check, then: retry }
+          implementation-defect: { call: reimplement-and-check, then: retry }
     - Commit
     - ApproveIfRecovered
     - MergeToMain
     - Push
     - CleanUpWorktree
+
+  rewrite-tests:
+    - WriteTests
+    - BuildTests
+
+  # Both verdicts end by running PassTests.
+  diagnose:
+    - DiagnoseTestFailure:
+        on:
+          test-defect: { call: repair-tests, then: next }
+          implementation-defect: { call: reimplement, then: next }
+
+  repair-tests:
+    - RepairTests
+    - CheckRed:
+        with:
+          test-name: { from: test-name }
+          expected-failure: { from: expected-failure }
+    - PassTests
+
+  reimplement:
+    - PassTests
+
+  diagnose-and-check:
+    - call: diagnose
+    - CheckTests
+
+  reimplement-and-check:
+    - call: reimplement
+    - CheckTests

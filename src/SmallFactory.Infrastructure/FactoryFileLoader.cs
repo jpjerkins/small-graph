@@ -114,7 +114,7 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
     {
         var outcomes = yaml.Map(node, "outcomes").Select(o =>
         {
-            var keys = yaml.Map(o.Value, $"outcome {o.Key}", ["result", "state", "description", "exit-code", "artifacts"])
+            var keys = yaml.Map(o.Value, $"outcome {o.Key}", ["result", "state", "description", "exit-code", "artifacts", "outputs"])
                 .ToDictionary(k => k.Key, k => k.Value);
             string Required(string key) => keys.TryGetValue(key, out var v) ? yaml.Text(v, key) : throw yaml.Invalid($"outcome {o.Key} needs a {key}");
             var result = Required("result") switch
@@ -131,12 +131,15 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
             if (state == AttemptState.Paused && result == ActionResult.Success) throw yaml.Invalid("state: paused cannot have result: success");
             var artifacts = keys.TryGetValue("artifacts", out var a) ? Names(yaml, a, "artifacts") : null;
             if (artifacts?.FirstOrDefault(n => !ParameterName().IsMatch(n)) is { } bad) throw yaml.Invalid($"invalid artifact name '{bad}'");
+            var outputs = keys.TryGetValue("outputs", out var u) ? Names(yaml, u, "outputs") : null;
+            if (outputs?.FirstOrDefault(n => !ParameterName().IsMatch(n) || n is "outcome" or "summary" or "artifacts" or "result" or "state")
+                is { } reserved) throw yaml.Invalid($"invalid output name '{reserved}'");
             int? exit = null;
             if (keys.TryGetValue("exit-code", out var e))
                 exit = byte.TryParse(yaml.Text(e, "exit-code"), NumberStyles.None, CultureInfo.InvariantCulture, out var code)
                     ? code : throw yaml.Invalid("exit-code must be a number from 0 to 255");
             var description = keys.TryGetValue("description", out var d) && !FactoryYaml.IsNull(d) ? yaml.Text(d, "description") : null;
-            return new ActionOutcome(o.Key, result, state, exit, description, artifacts);
+            return new ActionOutcome(o.Key, result, state, exit, description, artifacts, outputs);
         }).ToList();
 
         if (outcomes.Count == 0) throw yaml.Invalid("an Action needs at least one outcome");

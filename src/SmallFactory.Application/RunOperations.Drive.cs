@@ -18,7 +18,7 @@ public sealed partial class RunOperations
 
             var step = (FactoryStep)node;
             var result = frame.Pause is null
-                ? await AttemptAsync(run, step, journal, ct)
+                ? await AttemptAsync(run, Bound(run, step), journal, ct)
                 : await ContinueAsync(run, step, answers, journal, ct);
             answers = null; // they belong to the one pause this process resumed
             var handler = result.Outcome is { } name ? step.Handlers.GetValueOrDefault(name) : null;
@@ -91,6 +91,22 @@ public sealed partial class RunOperations
             ? await actions.RunAsync(Invocation(run, step, evidence, evidence), ct)
             : await Prompted(run, step, evidence, evidence, prompt, ct);
         return Finish(run, step, evidence, result, journal);
+    }
+
+    /// <summary>The Step with each `from` parameter taken from the latest earlier report that has the field.</summary>
+    private FactoryStep Bound(FactoryRun run, FactoryStep step)
+    {
+        if (step.From is not { Count: > 0 }) return step;
+        var with = step.With.ToDictionary(p => p.Key, p => p.Value);
+        foreach (var (parameter, field) in step.From)
+            foreach (var path in Enumerable.Reverse(run.Reports))
+            {
+                using var json = JsonDocument.Parse(store.Read(run.Id, path));
+                if (!json.RootElement.TryGetProperty(field, out var value) || value.ValueKind != JsonValueKind.String) continue;
+                with[parameter] = value.GetString()!;
+                break;
+            }
+        return step with { With = with };
     }
 
     private static string Folder(FactoryRun run) => run.CurrentFolder ?? run.Workspace;
