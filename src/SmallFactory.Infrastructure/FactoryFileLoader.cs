@@ -114,7 +114,7 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
     {
         var outcomes = yaml.Map(node, "outcomes").Select(o =>
         {
-            var keys = yaml.Map(o.Value, $"outcome {o.Key}", ["result", "state", "description", "exit-code", "artifacts", "outputs"])
+            var keys = yaml.Map(o.Value, $"outcome {o.Key}", ["result", "state", "description", "exit-code", "artifacts", "outputs", "guidance"])
                 .ToDictionary(k => k.Key, k => k.Value);
             string Required(string key) => keys.TryGetValue(key, out var v) ? yaml.Text(v, key) : throw yaml.Invalid($"outcome {o.Key} needs a {key}");
             var result = Required("result") switch
@@ -139,7 +139,8 @@ public sealed partial class FactoryFileLoader : IFactoryLoader
                 exit = byte.TryParse(yaml.Text(e, "exit-code"), NumberStyles.None, CultureInfo.InvariantCulture, out var code)
                     ? code : throw yaml.Invalid("exit-code must be a number from 0 to 255");
             var description = keys.TryGetValue("description", out var d) && !FactoryYaml.IsNull(d) ? yaml.Text(d, "description") : null;
-            return new ActionOutcome(o.Key, result, state, exit, description, artifacts, outputs);
+            var guidance = keys.TryGetValue("guidance", out var g) && !FactoryYaml.IsNull(g) ? yaml.Text(g, "guidance") : null;
+            return new ActionOutcome(o.Key, result, state, exit, description, artifacts, outputs, guidance);
         }).ToList();
 
         if (outcomes.Count == 0) throw yaml.Invalid("an Action needs at least one outcome");

@@ -1,6 +1,6 @@
 script: scripts/approve-if-recovered.sh
 outcomes:
   not-needed: { result: success, state: complete }
-  approval-required: { result: undetermined, state: paused, artifacts: [approval, questions] }
+  approval-required: { result: undetermined, state: paused, artifacts: [approval, questions], guidance: "Review the approval request, answer the questions to approve or decline, then resume." }
   approved: { result: success, state: complete }
-  declined: { result: fail, state: complete }
+  declined: { result: fail, state: complete, guidance: "Approval was declined. Decide what should change in the work or the Intent before retrying." }

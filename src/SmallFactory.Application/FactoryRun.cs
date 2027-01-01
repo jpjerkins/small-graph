@@ -22,6 +22,8 @@ public sealed class FactoryFrame
 public sealed class PauseRecord
 {
     public string Result { get; set; } = "";
+    /// <summary>The outcome reported; absent from records written before it was kept.</summary>
+    public string? Outcome { get; set; }
     public string Handoff { get; set; } = "";
     /// <summary>The original questions, never edited; null for a pause without questions.</summary>
     public string? Questions { get; set; }

@@ -2,5 +2,5 @@ command: small-graph-git merge-to-main
 changes-folder: true
 outcomes:
   merged: { result: success, state: complete }
-  merge-conflict: { result: fail, state: complete }
-  git-failed: { result: fail, state: failed }
+  merge-conflict: { result: fail, state: complete, guidance: "The merge conflicts. Resolve the conflict in the Run's worktree, then retry." }
+  git-failed: { result: fail, state: failed, guidance: "Inspect the Git repository state and reconcile any partial effects before retrying." }

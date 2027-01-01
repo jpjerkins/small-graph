@@ -2,4 +2,4 @@ prompt: flows/actions/verify.md
 may-change: []
 outcomes:
   pass: { result: success, state: complete }
-  fail: { result: fail, state: complete }
+  fail: { result: fail, state: complete, guidance: "Verification failed. Read the findings in the evidence, fix them in the Run's worktree, then retry." }

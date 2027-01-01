@@ -4,8 +4,8 @@ parameters:
   frozen: "false"
 outcomes:
   inventory-kept: { result: success, state: complete }
-  tests-modified: { result: fail, state: complete }
-  inventory-shrank: { result: fail, state: complete }
-  asserts-decreased: { result: fail, state: complete }
-  listing-failed: { result: fail, state: complete }
-  git-failed: { result: fail, state: failed }
+  tests-modified: { result: fail, state: complete, guidance: "Frozen tests were changed. Restore them in the Run's worktree, then retry." }
+  inventory-shrank: { result: fail, state: complete, guidance: "Tests disappeared from the test list. Restore them in the Run's worktree, then retry." }
+  asserts-decreased: { result: fail, state: complete, guidance: "Tests have fewer assertions than before. Restore them in the Run's worktree, then retry." }
+  listing-failed: { result: fail, state: complete, guidance: "The tests could not be listed. Fix the build or test setup in the Run's worktree, then retry." }
+  git-failed: { result: fail, state: failed, guidance: "Git failed while checking. Inspect the evidence and repository state, fix the cause, then retry." }

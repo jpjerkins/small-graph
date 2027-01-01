@@ -2,4 +2,4 @@ command: small-graph-git move-to-worktree
 changes-folder: true
 outcomes:
   moved: { result: success, state: complete }
-  git-failed: { result: fail, state: failed }
+  git-failed: { result: fail, state: failed, guidance: "Inspect the Git repository state and reconcile any partial effects before retrying." }
