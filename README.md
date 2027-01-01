@@ -6,12 +6,12 @@ The first teaching Flow, `code-change-v1`, runs four Jobs in sequence against a 
 
 | # | Action | Runner | Does |
 | --- | --- | --- | --- |
-| 1 | `/write-tests` | agentic (Claude Code) | Express the Intent as failing tests |
-| 2 | `/pass-tests` | agentic | Implement until the tests pass |
+| 1 | `WriteTestsV1` | agentic (Claude Code) | Express the Intent as failing tests |
+| 2 | `PassTestsV1` | agentic | Implement until the tests pass |
 | 3 | `CheckTests` | deterministic | Run the tests independently and require ≥ 80% line coverage |
-| 4 | `/verify` | agentic | Compare the change with the Intent, requirement by requirement |
+| 4 | `VerifyV1` | agentic | Compare the change with the Intent, requirement by requirement |
 
-In this Flow, a completed Job with Outcome `pass` advances the Run. An Outcome of `fail` ends it with evidence. The [code-change learning sequence](docs/teaching-goal.md#code-change-learning-sequence) adds publication, worktree isolation, and recovery in that order.
+In this Flow, a successful outcome advances the Run. An unhandled negative outcome halts it with evidence. The [code-change learning sequence](docs/teaching-goal.md#code-change-learning-sequence) adds publication, worktree isolation, and recovery in that order.
 
 ## Requirements
 
@@ -82,19 +82,23 @@ The Run prints one line per Job and exits with a code:
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | The Run completed successfully or paused for answers or approval. Check the Run status. |
-| `1` | A Job completed with Outcome `fail` (failing tests, low coverage, or `/verify` found an unmet requirement) |
-| `2` | Runner failure: the agent crashed, timed out, or returned no valid result, or the Intent was modified |
-| `3` | Invalid input; no Run was created |
-| `130` | Interrupted (Ctrl+C or SIGTERM); the interruption is recorded |
+| `0` | The Run completed, or paused for answers or approval. Check the Run status. |
+| `1` | The Run halted or paused on a negative outcome (failing tests, low coverage, an unmet requirement), or the command was refused |
+| `2` | Runner failure: an attempt broke (agent crash, timeout, no valid report) |
+| `3` | Invalid input, or a legacy Run |
+| `130` | Interrupted (Ctrl+C or SIGTERM) between Steps |
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `--flow` | (required) | Flow definition (YAML). Agentic prompts are read from `<flow dir>/actions/<name>.md`. |
-| `--intent` | (required) | The Intent artifact (Markdown). It is copied into the Run and must not change during it. |
-| `--workspace` | (required) | The project directory the agents work in. |
+| `--flow` | (required) | Flow definition (YAML) with a top-level `sequences` key. |
+| `--intent` | (required) | The Intent artifact (Markdown). It is copied into the Run. |
+| `--workspace` | (required) | The project directory the Run starts in. |
 | `--runs-dir` | `.small-graph/runs` under the current directory | Where Run records go. |
-| `--harness` | `claude` | Claude Code executable. |
+| `--agent` | `claude` | `claude`, `codex` or `opencode`. |
+| `--harness` | the agent's name | Agent executable. |
+| `--model` | the agent's default | Model for the agent. |
+
+See the [CLI reference](docs/cli.md) for `resume`, `retry` and `loops`.
 
 Without installing, run `dotnet run --project ~/dev/small-graph/src/SmallFactory -- run ...`.
 
@@ -136,17 +140,18 @@ A Run of this demo completed with `pass` in under a minute (about $0.35 of agent
 
 ## What a Run leaves behind
 
-Use these files to understand a Run, especially one that failed. Start with `run.yaml`, then open the failing Job's `result.md`.
+Use these files to understand a Run, especially one that stopped. The CLI prints the evidence folder when a Run halts.
 
 ```
 .small-graph/runs/<run-id>/
-  run.yaml          Run record: status, Outcome, and each Job's result
-  journal.jsonl     append-only event log; enough on its own to explain the Run
+  run.yaml          Run record: status and where the Run continues
+  journal.jsonl     append-only event log
   intent.md         copy of the Intent
-  jobs/<n>-<action>/
-    prompt.md, harness-output.json, stderr.txt   (agentic)
-    command-output.txt, coverage.cobertura.xml   (CheckTests; several reports: coverage/)
-    result.md, changes.md
+  definitions/      the Flow, Actions, prompts and scripts the Run uses
+  jobs/<step>-<Action>/attempt-<n>/
+    inputs.json, report.json
+    prompt.md, harness-output.json, stderr.txt   (prompt Actions)
+    output.txt                                   (script and command Actions)
 ```
 
 ## Development
@@ -160,18 +165,21 @@ dotnet test --collect:"XPlat Code Coverage"   # coverage (cobertura in TestResul
 ## Layout
 
 - `src/SmallFactory/`: the CLI
-- `src/SmallFactory.Application/`: the Flow engine and application operations
+- `src/SmallFactory.Application/`: Run operations (the Sequence walker, pause and retry), Open Loops, capacity check and ports
 - `src/SmallFactory.Domain/`: the execution types and domain rules
-- `src/SmallFactory.Infrastructure/`: the agentic and deterministic Runners, and Git, storage, and agent harness adapters
+- `src/SmallFactory.Infrastructure/`: the Flow loader, Action runner, Run storage and agent harness adapters
 - `Providers/Git/`: `small-graph-git`, the standalone CLI for the git Actions, and its tests
 - `Providers/DotNet/`: `small-graph-dotnet`, the standalone CLI for `CheckTests`, `CheckRed` and `CheckTestInventory`, and its tests
 - `tests/`: tests for the CLI and each layer, using fake harnesses in place of real agents
-- `flows/code-change-v1.yaml` through `flows/code-change-v4.yaml` and `flows/actions/*.md`: the teaching Flows and the prompts sent to the agent
-- `samples/`: the demo workspace and Intent, and `recovery/` (finishing a failed Run with a tail Flow)
+- `factory.yaml`: factory-wide handlers; marks the factory root
+- `flows/`: the Flows, including the teaching `code-change-v1.yaml` through `code-change-v4.yaml`, and `flows/actions/*.md`, the prompts sent to the agent
+- `actions/*.yaml`: the Action definitions
+- `scripts/`: `install.sh` and Action scripts
+- `samples/`: the demo workspace and Intent, and `recovery/` (a historical tail-Flow example in the old format, runnable only with `pre-sequences`)
 
 ## Docs
 
-- [docs/cli.md](docs/cli.md): full reference for schemas, the Journal, the coverage threshold, the harness invocation and limitations
+- [docs/cli.md](docs/cli.md): full reference for commands, schemas, the Journal, the coverage threshold, the harness invocation and limitations
 - [docs/ubiquitous-language.md](docs/ubiquitous-language.md): vocabulary (Flow, Run, Job, Runner, Outcome, …)
 - [docs/teaching-goal.md](docs/teaching-goal.md): the progression of runnable Flow examples and how to maintain it
 - [docs/roadmap.md](docs/roadmap.md): scope and what may come next

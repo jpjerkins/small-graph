@@ -1,6 +1,6 @@
 # Small-graph: outcome-driven execution contract
 
-**Status:** Contract for Milestone 3, settled December 25, 2026. Not implemented yet. [LADR-001](%20LADRs/LADR-001-outcome-driven-execution.md) records why this direction was chosen, and the [roadmap](roadmap.md) records the order of work.
+**Status:** Contract for Milestone 3, settled December 25, 2026. Implemented in Milestone 3, except `goto`, `needs`, operator `next`/`fail` on a stopped Run, and listing stopped Runs in `loops list`; [cli.md](cli.md) describes current behavior. [LADR-001](%20LADRs/LADR-001-outcome-driven-execution.md) records why this direction was chosen, and the [roadmap](roadmap.md) records the order of work.
 
 ## 1. Objective
 

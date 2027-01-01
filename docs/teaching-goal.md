@@ -15,6 +15,6 @@ The numbers in `code-change-v1` through `code-change-v4` indicate the order in w
 
 ## Maintaining the sequence
 
-Update any example affected by a change to the Flow schema, Actions, or prompts, including the earlier examples. Keep each example focused on the capability it introduces. If recovery rules move into the Flow YAML, teach that representation in v4 and update the examples and explanations that refer to the old format. The first three Flows can still teach verification, publication, and isolation in the same order.
+Update any example affected by a change to the Flow schema, Actions, or prompts, including the earlier examples. Keep each example focused on the capability it introduces. Recovery rules live in the Flow YAML as outcome handlers; v4 teaches that representation. The first three Flows can still teach verification, publication, and isolation in the same order.
 
 Start with the [README demo](../README.md#try-the-demo) to run v1. [Lesson 0](lessons/lesson-0/) introduces the shared vocabulary for the factory engineering and graph engineering tracks.
