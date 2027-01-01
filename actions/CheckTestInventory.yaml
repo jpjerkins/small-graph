@@ -1,0 +1,11 @@
+command: small-graph-dotnet check-test-inventory
+parameters:
+  command: 'dotnet test --list-tests'
+  frozen: "false"
+outcomes:
+  inventory-kept: { result: success, state: complete }
+  tests-modified: { result: fail, state: complete }
+  inventory-shrank: { result: fail, state: complete }
+  asserts-decreased: { result: fail, state: complete }
+  listing-failed: { result: fail, state: complete }
+  git-failed: { result: fail, state: failed }
