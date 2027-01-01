@@ -68,6 +68,7 @@ public sealed partial class RunOperations(IFactoryLoader loader, IFactoryRunStor
         var step = (FactoryStep)flow.Sequences[frame.Sequence][frame.Step];
         RecordRecovery(run, Evidence(frame, step));
         Ended(journal, frame, step, lost);
+        NoteUnreported(run, Evidence(frame, step), lost);
         return Halt(run, step, lost, journal);
     }
 
