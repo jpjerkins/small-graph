@@ -2,49 +2,33 @@ namespace SmallFactory.Tests;
 
 public class ValidationTests
 {
-    private const string Check = "  - action: CheckTests\n    command: 'true'\n    coverage_dir: cov\n    min_line_rate: 0.8\n";
-
-    public static TheoryData<string, string> BadFlows => new()
-    {
-        { "name: x\nsteps:\n  - action: /write-tests\n    bogus: 1\n", "bogus" },
-        { "name: x\nsteps:\n  - action: /nope\n", "nope" },
-        { "name: x\nsteps:\n  - action: Whatever\n", "Whatever" },
-        { "name: x\nsteps: []\n", "no steps" },
-        { "name: x\nsteps:\n  - action: CheckTests\n    coverage_dir: cov\n    min_line_rate: 0.8\n", "command" },
-        { "name: x\nsteps:\n  - action: CheckTests\n    command: 'true'\n    min_line_rate: 0.8\n", "coverage_dir" },
-        { "name: x\nsteps:\n  - action: CheckTests\n    command: 'true'\n    coverage_dir: cov\n", "min_line_rate" },
-        { "name: x\nsteps:\n" + Check.Replace("0.8", "1.5"), "min_line_rate" },
-        { "name: x\nsteps:\n" + Check.Replace("cov", "../cov"), "coverage_dir" },
-        { "name: x\nsteps:\n  - action: /write-tests\n    command: 'true'\n", "command" },
-        { "name: x\nsteps:\n  - action: /write-tests\n    timeout_minutes: 0\n", "timeout_minutes" },
-        { "name: x\nsteps:\n  - action: ''\n", "action" },
-        { "name: x\nsteps:\n  - command: x\n", "action" },
-        { "not: [valid", "flow" },
-        { "", "flow" },
-    };
-
     [Theory]
-    [MemberData(nameof(BadFlows))]
-    public async Task InvalidFlow_ExitsThreeBeforeCreatingRun(string yaml, string message)
+    [InlineData("name: x\nsteps:\n  - action: /verify\n")]
+    [InlineData("not: [valid")]
+    [InlineData("")]
+    public async Task FlowWithoutSequences_IsRefused_BeforeAnyRunOrAgent(string yaml)
     {
         using var env = new TestEnv();
         env.WriteFlow(yaml);
-        var (code, stdout, stderr) = await env.RunAsync();
+        var mark = Path.Combine(env.Root, "agent-started");
+        env.Harness = env.Script("spy.sh", $"touch '{mark}'");
+
+        var (code, _, stderr) = await env.RunAsync();
+
         Assert.Equal(3, code);
-        Assert.Contains(message, stderr, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("", stdout);
+        Assert.All([env.FlowFile, "`sequences`", "pre-sequences"], word => Assert.Contains(word, stderr));
         Assert.False(Directory.Exists(env.RunsDir));
+        Assert.False(File.Exists(mark));
     }
 
     [Fact]
-    public async Task MissingPromptFile_ExitsThree()
+    public async Task Approve_IsAnUnknownCommand()
     {
         using var env = new TestEnv();
-        File.Delete(Path.Combine(env.FlowDir, "actions", "verify.md"));
-        var (code, _, stderr) = await env.RunAsync();
+        var (code, _, stderr) = await env.RunAsync(["approve", "r1"]);
         Assert.Equal(3, code);
-        Assert.Contains("verify.md", stderr);
-        Assert.False(Directory.Exists(env.RunsDir));
+        Assert.StartsWith($"error: unknown command 'approve'{Environment.NewLine}{Cli.Usage}", stderr);
+        Assert.DoesNotContain("approve", Cli.Usage);
     }
 
     [Fact]
@@ -104,7 +88,6 @@ public class ValidationTests
     public async Task DefaultRunsDirAndHarness_AreUsed()
     {
         using var env = new TestEnv();
-        env.CheckScript(0.9);
         // Fake harness named `claude` on a PATH we control, so the default resolution never reaches a real agent.
         var bin = Path.Combine(env.Root, "bin");
         Directory.CreateDirectory(bin);

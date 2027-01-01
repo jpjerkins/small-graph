@@ -10,5 +10,5 @@ public class ArchitectureTests
 
     [Fact]
     public void Domain_references_only_the_bcl_and_oneof() =>
-        Assert.All(typeof(JobResult).Assembly.GetReferencedAssemblies(), a => Assert.True(Allowed(a.Name ?? ""), a.FullName));
+        Assert.All(typeof(Outcome).Assembly.GetReferencedAssemblies(), a => Assert.True(Allowed(a.Name ?? ""), a.FullName));
 }

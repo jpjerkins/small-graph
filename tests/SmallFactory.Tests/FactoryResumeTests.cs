@@ -155,17 +155,6 @@ public class FactoryResumeTests
         Assert.Equal(before, env.Recorded());
     }
 
-    [Fact]
-    public async Task Approve_refuses_a_new_engine_run()
-    {
-        using var env = ThreeSteps();
-        await env.InterruptAfterAsync("One");
-        var before = env.Recorded();
-
-        Assert.Equal(1, (await FactoryEnv.CliAsync(["approve", env.RunId, "--runs-dir", env.RunsDir])).Code);
-        Assert.Equal(before, env.Recorded());
-    }
-
     [Theory]
     [InlineData("--agent", "codex")]
     [InlineData("--harness", "claude")]

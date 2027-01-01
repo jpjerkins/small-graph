@@ -11,6 +11,4 @@ public interface IWorkspaceSnapshot
 {
     Dictionary<string, string> Baseline { get; }
     Changes ChangesNow();
-    /// <summary>Content hash of every tracked file right now, by relative path.</summary>
-    Dictionary<string, string> Hashes();
 }

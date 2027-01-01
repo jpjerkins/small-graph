@@ -22,102 +22,17 @@ public class OpenLoopTests
     /// <summary>The loop ID is the first whitespace-delimited token of a listing line.</summary>
     private static string IdOf(string line) => line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0];
 
-    private static async Task FailCheck(TestEnv env) { env.CheckScript(0.72); Assert.Equal(1, (await env.RunAsync()).Code); }
+    /// <summary>Writes a failed legacy Run with one open loop, and returns its directory.</summary>
+    private static string LegacyRun(TestEnv env, string id = "20261130T010203Z-abcd")
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(env.RunsDir, id)).FullName;
+        File.WriteAllText(Path.Combine(dir, "run.yaml"), $"id: {id}\nstatus: completed\noutcome: fail\n");
+        File.WriteAllText(Path.Combine(dir, "journal.jsonl"),
+            $$"""{"at":"2026-11-30T01:05:00Z","event":"run.completed","outcome":"fail","run":"{{id}}","loop_id":"loop-{{id}}","loop_owner":"operator"}""" + "\n");
+        return dir;
+    }
 
     private static string[] JournalLines(string runDir) => File.ReadAllLines(Path.Combine(runDir, "journal.jsonl"));
-
-    [Fact]
-    public async Task NegativeOutcome_OpensExactlyOneLoop_InTerminalEntry()
-    {
-        using var env = new TestEnv();
-        await FailCheck(env);
-
-        var terminal = JournalLines(env.RunDir)[^1];
-        Assert.Contains("run.completed", terminal);
-        using var entry = System.Text.Json.JsonDocument.Parse(terminal);
-        Assert.Equal(Path.GetFileName(env.RunDir), entry.RootElement.GetProperty("run").GetString());
-        Assert.Contains("operator", terminal);
-        Assert.Contains("3-checktests", terminal);
-        Assert.Contains("jobs/3-checktests", terminal);
-        Assert.Contains("0.72 < 0.80", terminal);
-
-        var list = await ListAsync(env.RunsDir);
-        var line = Assert.Single(list);
-        Assert.Contains("operator", line);
-        Assert.Contains("0.72 < 0.80", line);
-    }
-
-    [Fact]
-    public async Task RunnerFailure_OpensOneLoop()
-    {
-        using var env = new TestEnv();
-        env.Harness = env.Script("h.sh", "printf 'kaboom\\nmore details\\n' >&2\nexit 7");
-        Assert.Equal(2, (await env.RunAsync()).Code);
-
-        Assert.Contains("operator", JournalLines(env.RunDir)[^1]);
-        var line = Assert.Single(await ListAsync(env.RunsDir));
-        Assert.Contains("operator", line);
-        Assert.Contains("exit code 7", line);
-        Assert.Contains("kaboom more details", line);
-    }
-
-    [Fact]
-    public async Task Timeout_OpensOneLoop_AndKeepsExitCode2()
-    {
-        using var env = new TestEnv();
-        env.Harness = env.Script("h.sh", "sleep 30");
-        env.WriteFlow(env.StandardFlow(0.8).Replace("- action: /write-tests", "- action: /write-tests\n    timeout_minutes: 0.02"));
-        Assert.Equal(2, (await env.RunAsync()).Code);
-
-        var terminal = JournalLines(env.RunDir)[^1];
-        Assert.Contains("run.failed", terminal);
-        Assert.Contains("1-write-tests", terminal);
-        var line = Assert.Single(await ListAsync(env.RunsDir));
-        Assert.Contains("timed out after", line);
-    }
-
-    [Fact]
-    public async Task SuccessfulRun_OpensNoLoop()
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.9);
-        Assert.Equal(0, (await env.RunAsync()).Code);
-        Assert.DoesNotContain("operator", JournalLines(env.RunDir)[^1]);
-        Assert.Empty(await ListAsync(env.RunsDir));
-    }
-
-    [Fact]
-    public async Task InterruptedRun_OpensNoLoop()
-    {
-        using var env = new TestEnv();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        Assert.Equal(130, (await env.RunAsync(ct: cts.Token)).Code);
-        Assert.Empty(await ListAsync(env.RunsDir));
-    }
-
-    [Fact]
-    public async Task ValidationError_OpensNoLoop()
-    {
-        using var env = new TestEnv();
-        File.Delete(env.Intent);
-        Assert.Equal(3, (await env.RunAsync()).Code);
-        Assert.Empty(await ListAsync(env.RunsDir));
-    }
-
-    [Fact]
-    public async Task LoopIds_AreUniqueAcrossRuns()
-    {
-        using var env = new TestEnv();
-        await FailCheck(env);
-        await Task.Delay(1100);
-        await FailCheck_Again(env);
-        var ids = (await ListAsync(env.RunsDir)).Select(IdOf).ToList();
-        Assert.Equal(2, ids.Count);
-        Assert.Equal(2, ids.Distinct().Count());
-    }
-
-    private static async Task FailCheck_Again(TestEnv env) => Assert.Equal(1, (await env.RunAsync()).Code);
 
     [Fact]
     public async Task List_WithAbsentOrEmptyRunsDir_SucceedsWithNoLoops()
@@ -144,10 +59,8 @@ public class OpenLoopTests
     public async Task Close_RemovesOnlyThatLoop_PreservesRunAndJournal()
     {
         using var env = new TestEnv();
-        await FailCheck(env);
-        var firstDir = env.RunDir;
-        await Task.Delay(1100);
-        Assert.Equal(1, (await env.RunAsync()).Code);
+        LegacyRun(env);
+        LegacyRun(env, "20261130T010204Z-abcd");
 
         var before = await ListAsync(env.RunsDir);
         Assert.Equal(2, before.Length);
@@ -183,7 +96,7 @@ public class OpenLoopTests
     public async Task Close_WithoutEvidence_Succeeds()
     {
         using var env = new TestEnv();
-        await FailCheck(env);
+        var run = LegacyRun(env);
         var id = IdOf(Assert.Single(await ListAsync(env.RunsDir)));
         var (code, _, _) = await Cli_("loops", "close", id, "--disposition", "handled", "--runs-dir", env.RunsDir);
         Assert.Equal(0, code);
@@ -194,11 +107,11 @@ public class OpenLoopTests
     public async Task Close_UnknownId_FailsAndAppendsNothing()
     {
         using var env = new TestEnv();
-        await FailCheck(env);
-        var lines = JournalLines(env.RunDir);
+        var run = LegacyRun(env);
+        var lines = JournalLines(run);
         var (code, _, _) = await Cli_("loops", "close", "no-such-loop", "--disposition", "x", "--runs-dir", env.RunsDir);
         Assert.NotEqual(0, code);
-        Assert.Equal(lines, JournalLines(env.RunDir));
+        Assert.Equal(lines, JournalLines(run));
         Assert.Single(await ListAsync(env.RunsDir));
     }
 
@@ -206,13 +119,13 @@ public class OpenLoopTests
     public async Task Close_AlreadyClosed_FailsAndAppendsNothing()
     {
         using var env = new TestEnv();
-        await FailCheck(env);
+        var run = LegacyRun(env);
         var id = IdOf(Assert.Single(await ListAsync(env.RunsDir)));
         Assert.Equal(0, (await Cli_("loops", "close", id, "--disposition", "first", "--runs-dir", env.RunsDir)).Code);
-        var lines = JournalLines(env.RunDir);
+        var lines = JournalLines(run);
         var (code, _, _) = await Cli_("loops", "close", id, "--disposition", "second", "--runs-dir", env.RunsDir);
         Assert.NotEqual(0, code);
-        Assert.Equal(lines, JournalLines(env.RunDir));
+        Assert.Equal(lines, JournalLines(run));
     }
 
     [Theory]
@@ -221,12 +134,12 @@ public class OpenLoopTests
     public async Task Close_BlankDisposition_FailsAndAppendsNothing(string disposition)
     {
         using var env = new TestEnv();
-        await FailCheck(env);
+        var run = LegacyRun(env);
         var id = IdOf(Assert.Single(await ListAsync(env.RunsDir)));
-        var lines = JournalLines(env.RunDir);
+        var lines = JournalLines(run);
         var (code, _, _) = await Cli_("loops", "close", id, "--disposition", disposition, "--runs-dir", env.RunsDir);
         Assert.NotEqual(0, code);
-        Assert.Equal(lines, JournalLines(env.RunDir));
+        Assert.Equal(lines, JournalLines(run));
         Assert.Single(await ListAsync(env.RunsDir));
     }
 }

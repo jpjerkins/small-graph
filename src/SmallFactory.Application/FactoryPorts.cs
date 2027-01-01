@@ -2,6 +2,8 @@ using SmallFactory.Domain;
 
 namespace SmallFactory.Application;
 
+public sealed class InvalidFlowException(string message) : Exception(message);
+
 public interface IFactoryLoader
 {
     /// <exception cref="InvalidFlowException">A definition is missing, invalid or not supported yet.</exception>

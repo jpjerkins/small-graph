@@ -31,7 +31,7 @@ public class LegacyRunRefusalTests
     public static TheoryData<string, string> LegacyInvocations()
     {
         var data = new TheoryData<string, string>();
-        foreach (var command in new[] { "resume", "approve", "retry" })
+        foreach (var command in new[] { "resume", "retry" })
             foreach (var record in new[]
             {
                 NoFormat,
@@ -67,9 +67,7 @@ public class LegacyRunRefusalTests
 
     [Theory]
     [InlineData("resume", "--agent", "codex")]
-    [InlineData("approve", "--agent", "codex")]
     [InlineData("resume", "--agent", "opencode", "--model", "example/model")]
-    [InlineData("approve", "--agent", "opencode", "--model", "example/model")]
     public async Task ValidAgentOptions_OnALegacyRun_AreStillRefused(string command, params string[] options)
     {
         using var env = new TestEnv();
@@ -85,9 +83,8 @@ public class LegacyRunRefusalTests
 
     [Theory]
     [InlineData("resume", "--model", "example/model", "--model requires --agent opencode or codex")]
-    [InlineData("approve", "--model", "example/model", "--model requires --agent opencode or codex")]
     [InlineData("resume", "--agent", "Codex", "invalid --agent 'Codex'")]
-    [InlineData("approve", "--bogus", "x", "unknown option '--bogus'")]
+    [InlineData("resume", "--bogus", "x", "unknown option '--bogus'")]
     public async Task UsageErrors_OnALegacyRun_ComeBeforeTheRefusal(string command, string option, string value, string problem)
     {
         using var env = new TestEnv();
@@ -102,7 +99,6 @@ public class LegacyRunRefusalTests
 
     [Theory]
     [InlineData("resume")]
-    [InlineData("approve")]
     [InlineData("retry")]
     public async Task UnknownFormat_IsRefusedAsBefore(string command)
     {
@@ -121,7 +117,6 @@ public class LegacyRunRefusalTests
 
     [Theory]
     [InlineData("resume")]
-    [InlineData("approve")]
     [InlineData("retry")]
     public async Task MissingRun_IsRefusedAsBefore(string command)
     {
@@ -132,21 +127,6 @@ public class LegacyRunRefusalTests
         Assert.Equal(3, code);
         Assert.Contains("nope", stderr);
         Assert.DoesNotContain(Tag, stderr);
-    }
-
-    [Fact]
-    public async Task ApproveOfAFormat2Run_IsRefusedAsBefore()
-    {
-        using var env = new TestEnv();
-        var dir = Run(env, $"id: {Id}\nformat: 2\n");
-        var before = Snapshot(dir);
-
-        var (code, _, stderr) = await env.RunAsync(["approve", Id, "--runs-dir", env.RunsDir]);
-
-        Assert.Equal(1, code);
-        Assert.Contains(Id, stderr);
-        Assert.DoesNotContain(Tag, stderr);
-        Assert.Equal(before, Snapshot(dir));
     }
 
     [Fact]

@@ -13,6 +13,6 @@ public class ArchitectureTests
 
     [Fact]
     public void Infrastructure_references_only_the_bcl_oneof_the_domain_and_the_application() =>
-        Assert.All(typeof(GitCli).Assembly.GetReferencedAssemblies(),
-            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet" or "Tomlyn" or "RulesEngine", a.FullName));
+        Assert.All(typeof(Proc).Assembly.GetReferencedAssemblies(),
+            a => Assert.True(AllowedOutward(a.Name ?? "") || a.Name is "SmallFactory.Application" or "YamlDotNet" or "Tomlyn", a.FullName));
 }

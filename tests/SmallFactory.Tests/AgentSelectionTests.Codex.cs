@@ -1,6 +1,6 @@
 namespace SmallFactory.Tests;
 
-/// <summary>`--agent codex` on run, approve, resume and loops propose, driven through the CLI with a fake `codex`.</summary>
+/// <summary>`--agent codex` on run, resume and loops propose, driven through the CLI with a fake `codex`.</summary>
 public partial class AgentSelectionTests
 {
     /// <summary>What a fake prints to answer in the Codex protocol: JSONL events, and the answer in the --output-last-message file.</summary>
@@ -12,9 +12,9 @@ public partial class AgentSelectionTests
         """;
 
     /// <summary>A scenario whose PATH `codex` is a recording fake speaking the Codex protocol.</summary>
-    private static async Task<Scenario> CodexScenarioAsync(string command, string startAgent = "claude", params string[] startOptions)
+    private static Scenario CodexScenario(string command)
     {
-        var s = await Scenario.PrepareAsync(command, startAgent, startOptions);
+        var s = Scenario.Prepare(command);
         File.Move(Fake(s.Env, "codex", "codex"), Path.Combine(s.Env.Root, "bin", "codex"), overwrite: true);
         return s;
     }
@@ -27,7 +27,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(AgentCommands))]
     public async Task CodexAgentOption_SelectsTheCodexProtocolAndDefaultExecutable(string command)
     {
-        using var s = await CodexScenarioAsync(command);
+        using var s = CodexScenario(command);
 
         var argv = await s.LaunchAsync("codex", "--agent", "codex");
 
@@ -39,7 +39,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(AgentCommands))]
     public async Task CodexHarnessOption_OverridesOnlyTheExecutable(string command)
     {
-        using var s = await CodexScenarioAsync(command);
+        using var s = CodexScenario(command);
         var custom = Fake(s.Env, "my-agent", "codex");
 
         var argv = await s.LaunchAsync("my-agent", "--agent", "codex", "--harness", custom);
@@ -50,7 +50,7 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task Run_RelativeHarnessPath_IsResolvedFromTheCurrentDirectory_WithCodexProtocol()
     {
-        using var s = await CodexScenarioAsync("run");
+        using var s = CodexScenario("run");
         Fake(s.Env, "fake-codex", "codex");
         var old = Environment.CurrentDirectory;
         Environment.CurrentDirectory = s.Env.Root;
@@ -64,7 +64,7 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task CodexPropose_CompletesWithAReadOnlyNoToolsRequest()
     {
-        using var s = await CodexScenarioAsync("propose");
+        using var s = CodexScenario("propose");
 
         var (code, stdout, stderr) = await s.InvokeAsync("--agent", "codex");
 
@@ -95,7 +95,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(CodexCommandsByModel))]
     public async Task CodexModel_IsForwardedUnchangedAsOneArgument(string command, string model, bool modelFirst)
     {
-        using var s = await CodexScenarioAsync(command);
+        using var s = CodexScenario(command);
         string[] agentOption = ["--agent", "codex"], modelOption = ["--model", model];
 
         var argv = await s.LaunchAsync("codex", modelFirst ? [.. modelOption, .. agentOption] : [.. agentOption, .. modelOption]);
@@ -105,33 +105,6 @@ public partial class AgentSelectionTests
         Assert.Single(options, "--model");
         Assert.Equal(model, options[Array.IndexOf(options, "--model") + 1]);
         Assert.Single(options, model);
-    }
-
-    // ---- requirement 19: nothing persisted or restored -------------------------------------------------
-
-    [Theory]
-    [InlineData("approve")]
-    [InlineData("resume")]
-    public async Task CodexSettings_AreNotPersisted_AndTheLegacyRunIsRefused(string command)
-    {
-        const string model = "zzcodex-distinct-model-8k2w";
-        using var s = await CodexScenarioAsync(command, "codex", "--agent", "codex", "--model", model);
-        var yaml = File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml"));
-        Assert.DoesNotContain("distinct-model-8k2w", yaml);
-        Assert.DoesNotContain("codex", yaml, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(Path.Combine(s.Env.Root, command == "approve" ? "starter" : "asker"), yaml);
-
-        await AssertRefusedAsLegacyAsync(s);
-    }
-
-    [Theory]
-    [InlineData("approve")]
-    [InlineData("resume")]
-    public async Task ApproveAndResume_WithFreshCodexOptions_AreStillRefused(string command)
-    {
-        using var s = await CodexScenarioAsync(command);
-
-        await AssertRefusedAsLegacyAsync(s, "--agent", "codex", "--model", "fresh model");
     }
 
     // ---- requirement 18: invalid options ---------------------------------------------------------------
@@ -169,7 +142,6 @@ public partial class AgentSelectionTests
         using var env = new TestEnv();
         using var path = new FakePath(env);
         File.Move(Fake(env, "codex", "codex"), Path.Combine(env.Root, "bin", "codex"), overwrite: true);
-        env.WriteFlow("name: one\nsteps:\n  - action: /verify\n");
         string[] args = command switch
         {
             "run" => env.Args(harness: false),
@@ -182,25 +154,6 @@ public partial class AgentSelectionTests
 
         AssertNothingLaunched(env);
         if (command == "run") Assert.False(Directory.Exists(env.RunsDir));
-    }
-
-    [Theory]
-    [InlineData("approve", new[] { "--agent", "Codex" })]
-    [InlineData("approve", new[] { "--agent", "codex", "--model", " " })]
-    [InlineData("resume", new[] { "--agent", "Codex" })]
-    [InlineData("resume", new[] { "--agent", "codex", "--model", " " })]
-    public async Task InvalidCodexOption_LeavesAnAwaitingRunUnchanged(string command, string[] options)
-    {
-        using var s = await CodexScenarioAsync(command);
-        string State() => File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml")) + File.ReadAllText(Path.Combine(s.Env.RunDir, "journal.jsonl"));
-        var before = State();
-        var starts = Launches(s.Env, "starter").Count;
-
-        AssertSomeUsageError(await s.InvokeAsync(options));
-
-        AssertNothingLaunched(s.Env);
-        Assert.Equal(starts, Launches(s.Env, "starter").Count);
-        Assert.Equal(before, State());
     }
 
     // ---- requirement 21: other commands still reject --agent codex -------------------------------------
@@ -221,7 +174,6 @@ public partial class AgentSelectionTests
     [Theory]
     [InlineData("small-graph run ")]
     [InlineData("small-graph loops propose <loop-id>")]
-    [InlineData("small-graph approve <run-id>")]
     [InlineData("small-graph resume <run-id>")]
     public void Usage_ListsCodexAmongTheAgentsOnAgentCommands(string command)
     {

@@ -13,5 +13,5 @@ public class ArchitectureTests
 
     [Fact]
     public void Application_references_only_the_bcl_oneof_and_the_domain() =>
-        Assert.All(typeof(IGit).Assembly.GetReferencedAssemblies(), a => Assert.True(AllowedOutward(a.Name ?? ""), a.FullName));
+        Assert.All(typeof(IRunStore).Assembly.GetReferencedAssemblies(), a => Assert.True(AllowedOutward(a.Name ?? ""), a.FullName));
 }
