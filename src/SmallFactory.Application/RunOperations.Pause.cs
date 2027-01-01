@@ -99,7 +99,16 @@ public sealed partial class RunOperations
             Classify(run.Id, $"{folder}/report.json", result);
             run.Reports.Add($"{folder}/report.json");
         }
+        else NoteUnreported(run, folder, result);
         return result;
+    }
+
+    /// <summary>A lost or failed attempt has no report of its own, yet later Actions must still see that it happened.</summary>
+    private void NoteUnreported(FactoryRun run, string folder, AttemptResult result)
+    {
+        var path = $"{folder}/unreported.json"; // never report.json: a failed attempt may have left its own claim there
+        store.Write(run.Id, path, JsonSerializer.Serialize(new { result = Lower(result.Result), state = Lower(result.State), summary = result.Summary }));
+        run.Reports.Add(path);
     }
 
     /// <summary>Adds what the outcome meant, so that later Actions can judge the past reports.</summary>

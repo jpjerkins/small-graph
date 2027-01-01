@@ -183,10 +183,16 @@ public class ApproveIfRecoveredTests
     [InlineData("candidate-commit")]
     [InlineData("dirty-tree")]
     [InlineData("target-commit")]
+    [InlineData("target-branch")]
+    [InlineData("tracked-diff")]
     [InlineData("invalid-decision")]
     public async Task A_stale_or_invalid_decision_asks_again_with_fresh_evidence(string change)
     {
         using var c = new Candidate();
+        // dirty before the pause, so that only the diff changes afterwards and the status does not
+        if (change == "tracked-diff")
+            c.Env.Command("Flaky", "[ -e \"$SMALL_GRAPH_START_FOLDER/../flaked\" ] && exit 0\n: > \"$SMALL_GRAPH_START_FOLDER/../flaked\"\necho one > a.txt\nexit 1",
+                "passed: { exit-code: 0, result: success, state: complete }\ntests-failed: { exit-code: 1, result: fail, state: complete }");
         await c.PauseAsync();
         var first = Pause(c.Env);
         switch (change)
@@ -194,6 +200,8 @@ public class ApproveIfRecoveredTests
             case "candidate-commit": Candidate.Commit(c.Worktree, "more"); break;
             case "dirty-tree": File.WriteAllText(Path.Combine(c.Worktree, "a.txt"), "edited\n"); break;
             case "target-commit": Candidate.Commit(c.Env.Workspace, "moved on"); break;
+            case "target-branch": Git(c.Env.Workspace, "checkout", "-q", "-b", "other"); break; // same commit
+            case "tracked-diff": File.WriteAllText(Path.Combine(c.Worktree, "a.txt"), "two\n"); break;
         }
         Answer(c.Env, change == "invalid-decision" ? "maybe" : "approve");
 
@@ -214,5 +222,59 @@ public class ApproveIfRecoveredTests
 
         Assert.True(code == 0, output + err);
         Assert.Equal(1, c.Published);
+    }
+
+    /// <summary>An attempt that ends without any report, followed by the operator's successful retry.</summary>
+    [Theory]
+    [InlineData("lost")]
+    [InlineData("lost-then-question")]
+    [InlineData("failed")]
+    public async Task A_retried_job_that_left_no_outcome_needs_approval(string how)
+    {
+        using var c = new Candidate(how == "lost-then-question" ? "- Shaky\n    - Ask" : "- Shaky");
+        var started = Path.Combine(c.Env.Root, "started");
+        var gate = Path.Combine(c.Env.Root, "gate");
+        var first = how == "failed" ? "exit 7" : """
+            i=0
+            while [ ! -e "$SMALL_GRAPH_START_FOLDER/../gate" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+            """;
+        c.Env.Command("Shaky", "[ -e \"$SMALL_GRAPH_START_FOLDER/../started\" ] && exit 0\n: > \"$SMALL_GRAPH_START_FOLDER/../started\"\n" + first);
+        if (how == "lost-then-question")
+            Asker(c.Env, """{"outcome":"blocked","summary":"s","artifacts":{"handoff":".small-graph/h.md","questions":".small-graph/q.yaml","notes":".small-graph/n.md"}}""",
+                dir: ".small-graph");
+
+        try
+        {
+            if (how == "failed") Assert.Equal(2, (await c.Env.RunAsync()).Code);
+            else
+            {
+                using var p = c.Env.StartProcess();
+                await FactoryEnv.WaitForAsync(() => p.HasExited || File.Exists(started), "the Job to start");
+                Assert.False(p.HasExited, "the CLI exited before the Job started");
+                p.Kill();
+                await p.WaitForExitAsync();
+                Assert.Equal(2, (await c.Env.ResumeAsync()).Code);
+            }
+            Assert.Equal("halted", c.Env.RunYaml()["status"]);
+
+            var (code, output, err) = await FactoryEnv.CliAsync(["retry", c.Env.RunId, "--runs-dir", c.Env.RunsDir]);
+            Assert.True(code == 0, output + err);
+            if (how == "lost-then-question")
+            {
+                Answer(c.Env, "yes");
+                (code, output, err) = await c.Env.ResumeAsync();
+                Assert.True(code == 0, output + err);
+            }
+
+            Assert.Equal(0, c.Published);
+            Assert.Equal("paused", c.Env.RunYaml()["status"]);
+            Assert.Equal("approval-required", c.Env.Journal("attempt.paused")[^1].GetProperty("outcome").GetString());
+
+            Answer(c.Env, "approve");
+            (code, output, err) = await c.Env.ResumeAsync();
+            Assert.True(code == 0, output + err);
+            Assert.Equal(1, c.Published);
+        }
+        finally { File.WriteAllText(gate, ""); }
     }
 }
