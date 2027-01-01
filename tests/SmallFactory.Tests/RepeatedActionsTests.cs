@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace SmallFactory.Tests;
 
-/// <summary>Repeated Actions in main steps, the id/policy rules that keep routing unambiguous, and the shipped v4 files.</summary>
+/// <summary>Repeated Actions in main steps, the id/policy rules that keep routing unambiguous, and the legacy v4 files.</summary>
 public class RepeatedActionsTests
 {
     private static string PolicyPath(TestEnv env) => Path.Combine(env.FlowDir, "policy.json");
@@ -190,7 +190,7 @@ public class RepeatedActionsTests
     [Fact]
     public void ShippedV4_RetryImplementationStep_HasId()
     {
-        var step = FlowLoader.Load(Path.Combine(Flows, "code-change-v4.yaml")).Recovery!["retry-implementation"].Steps[0];
+        var step = FlowLoader.Load(Path.Combine(CodeChangeV4Tests.Legacy, "code-change-v4.yaml")).Recovery!["retry-implementation"].Steps[0];
         Assert.Equal("/pass-tests-v2", step.Action);
         Assert.Equal("retry-implement", step.Id);
     }
@@ -225,7 +225,11 @@ public class RepeatedActionsTests
 
     [Theory]
     [MemberData(nameof(ShippedFlows))]
-    public void EveryShippedFlow_Loads(string file) => Assert.NotNull(FlowLoader.Load(Path.Combine(Flows, file)));
+    public void EveryShippedFlow_Loads(string file)
+    {
+        var path = Path.Combine(Flows, file);
+        Assert.NotNull(FactoryFileLoader.IsFactoryFlow(path) ? new FactoryFileLoader().Load(path) : (object)FlowLoader.Load(path));
+    }
 
     // ---- 9. a Run with two Commits ----
 

@@ -1,0 +1,6 @@
+command: small-graph-git merge-to-main
+changes-folder: true
+outcomes:
+  merged: { result: success, state: complete }
+  merge-conflict: { result: fail, state: complete }
+  git-failed: { result: fail, state: failed }

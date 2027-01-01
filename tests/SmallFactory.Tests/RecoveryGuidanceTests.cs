@@ -248,6 +248,8 @@ public partial class CodeChangeV4Tests
             Directory.CreateDirectory(Path.Combine(Ws, "flows"));
             foreach (var f in Directory.GetFiles(Shipped))
                 File.Copy(f, Path.Combine(Ws, "flows", Path.GetFileName(f)));
+            foreach (var f in Directory.GetFiles(Legacy))
+                File.Copy(f, Path.Combine(Ws, "flows", Path.GetFileName(f)), overwrite: true);
             if (launcher)
             {
                 Directory.CreateDirectory(Path.Combine(Ws, "samples", "recovery"));

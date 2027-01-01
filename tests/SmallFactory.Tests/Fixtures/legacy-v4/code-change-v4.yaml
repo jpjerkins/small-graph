@@ -1,0 +1,58 @@
+name: code-change-v4
+policy: code-change-v4.policy.json
+steps:
+  - action: MoveToWorktree
+  - action: /write-tests-v2
+  - action: CheckCommand
+    id: tests-compile
+    command: dotnet build
+    route_on: [fail]
+  - action: Commit
+    id: red-tests
+  - action: /pass-tests-v2
+    id: implement
+    route_on: [fail]
+  - action: CheckTests
+    id: check-tests
+    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
+    coverage_dir: .small-graph-coverage
+    min_line_rate: 0.80
+    route_on: [fail]
+  - action: /verify-v2
+    id: verify
+    route_on: [fail]
+  - action: Commit
+  - action: AwaitApproval
+    only_after_recovery: true
+  - action: MergeToMain
+  - action: Push
+  - action: CleanUpWorktree
+recovery:
+  diagnose:
+    max_attempts: 2
+    steps:
+      - action: /diagnose-test-failure
+        read_only: true
+        route_on: [pass, fail]
+  repair-tests:
+    max_attempts: 1
+    steps:
+      - action: /repair-tests
+        confine_to: [tests/, '*.Tests/*']
+      - action: CheckRed
+        command: dotnet test --logger 'trx;LogFilePrefix=check-red' --results-directory "$SMALL_GRAPH_CHECK_RED_RESULTS"
+    return_to: implement
+  rewrite-tests:
+    max_attempts: 1
+    steps:
+      - action: /write-tests-v2
+      - action: CheckCommand
+        command: dotnet build
+    return_to: red-tests
+  retry-implementation:
+    max_attempts: 1
+    steps:
+      - action: /pass-tests-v2
+        id: retry-implement
+        route_on: [fail]
+    return_to: check-tests
