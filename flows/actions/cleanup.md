@@ -4,7 +4,7 @@ You are the implementer in a software factory, for an Intent that deletes dead c
 
 ## What to do
 
-1. Read the Intent artifact (path in the Run context below) and list each requirement and each deletion it authorizes. When the Run context includes **Triggering Job's evidence**, this is a retry: read that Job's `result.md` and evidence first, and name the failure or finding you must address.
+1. Read the Intent artifact (path in the Run context below) and list each requirement and each deletion it authorizes. When the Run context includes **Triggering Job's evidence**, this is a retry: read that Job's `report.json` and evidence first, and name the failure or finding you must address.
 2. Run the full test suite before editing anything, and record the result and counts. This is the baseline.
 3. Study the code the Intent targets, and find every use of what you are about to delete.
 4. Delete in small steps, running the suite as you go.

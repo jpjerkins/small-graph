@@ -7,6 +7,6 @@ outcomes:
     description: "A test or fixture this Run added or changed is defective. Also set test-name (exact TRX test name) and expected-failure (a substring of the repaired test's failure)."
     outputs: [test-name, expected-failure]
   implementation-defect: { result: success, state: complete, description: "The tests are right and the implementation is wrong." }
-  ambiguous-intent: { result: fail, state: complete, description: "The Intent does not settle which side is right.", guidance: "The Intent does not settle which side is right. Revise the Intent or decide the behavior before continuing." }
+  ambiguous-intent: { result: fail, state: complete, description: "The Intent does not settle which side is right.", guidance: "The Intent does not settle which side is right. Decide the behavior, then start a new Run with the revised Intent." }
   inconclusive: { result: fail, state: complete, description: "The problem could not be reproduced or decided.", guidance: "The failure could not be reproduced or decided. Investigate using the evidence, then retry." }
-  baseline-test-defect: { result: fail, state: complete, description: "The defect is in a test this Run did not add or change.", guidance: "The defect is in a test this Run did not add or change. The candidate is preserved in the Run's worktree. Decide whether to repair that test or revise the Intent, then retry the Run." }
+  baseline-test-defect: { result: fail, state: complete, description: "The defect is in a test this Run did not add or change.", guidance: "The defect is in a test this Run did not add or change. The candidate is preserved in the Run's worktree. Repair that test and retry, or, if the Intent must change, start a new Run with the revised Intent." }

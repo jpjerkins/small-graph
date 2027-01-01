@@ -4,7 +4,7 @@ You are the implementer in a software factory, for an Intent that restructures e
 
 ## What to do
 
-1. Read the Intent artifact (path in the Run context below) and list each requirement. When the Run context includes **Triggering Job's evidence**, this is a retry: read that Job's `result.md` and evidence first, and name the failure or finding you must address.
+1. Read the Intent artifact (path in the Run context below) and list each requirement. When the Run context includes **Triggering Job's evidence**, this is a retry: read that Job's `report.json` and evidence first, and name the failure or finding you must address.
 2. Run the full test suite before changing anything, and record the counts. This is the baseline your change must keep.
 3. Study the code the Intent targets and match its style.
 4. Restructure in small steps, running the suite as you go. Move code; do not rewrite logic. Keep every output the code produces (files, messages, events, return values) identical.

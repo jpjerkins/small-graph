@@ -1,4 +1,4 @@
 prompt: flows/actions/write-tests.md
 outcomes:
   pass: { result: success, state: complete }
-  fail: { result: fail, state: complete, guidance: "Tests could not be written. Read the Action's summary, clarify the Intent if needed, then retry." }
+  fail: { result: fail, state: complete, guidance: "Tests could not be written. Read the Action's summary, then resolve the blocker and retry, or, if the Intent must be clarified, start a new Run with the revised Intent." }

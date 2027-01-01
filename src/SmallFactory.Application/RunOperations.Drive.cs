@@ -18,7 +18,7 @@ public sealed partial class RunOperations
 
             var step = (FactoryStep)node;
             var result = frame.Pause is null
-                ? await AttemptAsync(run, Bound(run, step), journal, ct)
+                ? await AttemptAsync(run, flow, Bound(run, step), journal, ct)
                 : await ContinueAsync(run, step, answers, journal, ct);
             answers = null; // they belong to the one pause this process resumed
             var handler = result.Outcome is { } name ? step.Handlers.GetValueOrDefault(name) : null;
@@ -40,7 +40,7 @@ public sealed partial class RunOperations
             var progress = $"{Position(flow, frame)} {step.Action.Name}: {result.Outcome}";
             if (handler?.Call is { } target)
             {
-                frame.Handling = result.Outcome;
+                (frame.Handling, frame.Report) = (result.Outcome, run.Reports[^1]);
                 frame.Then = Lower(handler.Then);
                 journal.Write("handler.called", ("step", frame.Step + 1), ("action", step.Action.Name), ("outcome", result.Outcome),
                     ("call", target), ("then", frame.Then));
@@ -63,7 +63,7 @@ public sealed partial class RunOperations
         return 0;
     }
 
-    private async Task<AttemptResult> AttemptAsync(FactoryRun run, FactoryStep step, IJournal journal, CancellationToken ct)
+    private async Task<AttemptResult> AttemptAsync(FactoryRun run, FactoryFlow flow, FactoryStep step, IJournal journal, CancellationToken ct)
     {
         var frame = run.Frames[^1];
         frame.Attempt = frame.Retries + 1;
@@ -79,7 +79,8 @@ public sealed partial class RunOperations
         string? prompt = null;
         if (step.Action.Prompt is not null)
         {
-            prompt = PromptJob.Render(step, run.Id, intent, run.Workspace, Folder(run), reports);
+            var context = Context(run, flow, step, evidence);
+            prompt = PromptJob.Render(step, run.Id, intent, run.Workspace, Folder(run), reports, context);
             store.Write(run.Id, $"{evidence}/prompt.md", prompt);
             started.Add(("prompt", $"{evidence}/prompt.md"));
         }
@@ -144,7 +145,7 @@ public sealed partial class RunOperations
             var step = (FactoryStep)flow.Sequences[caller.Sequence][caller.Step];
             var outcome = caller.Handling!;
             var then = step.Handlers[outcome].Then;
-            (caller.Handling, caller.Then) = (null, null);
+            (caller.Handling, caller.Then, caller.Report) = (null, null, null);
             Applied(journal, caller, step, outcome, then);
             if (then == Disposition.Fail)
                 return Halt(run, step, new AttemptResult(outcome, ActionResult.Fail, AttemptState.Complete, ""), journal);

@@ -33,12 +33,12 @@ public partial class CodeChangeV4Tests
 
     [Fact]
     public void PassTestsV2_ReportsSuspectedTestDefect_InsteadOfEditingTests() =>
-        Assert.Contains("suspected_test_defect", Prompt("pass-tests-v2"));
+        Assert.Contains("suspected-test-defect", Prompt("pass-tests-v2"));
 
     [Fact]
     public void VerifyV2_CanReportTestDefect_EvenWhenGreen()
     {
-        Assert.Contains("test_defect", Prompt("verify-v2"));
+        Assert.Contains("test-defect", Prompt("verify-v2"));
         Assert.Contains("green", Prompt("verify-v2"), StringComparison.OrdinalIgnoreCase);
     }
 
@@ -47,15 +47,15 @@ public partial class CodeChangeV4Tests
     {
         var p = Prompt("diagnose-test-failure");
         Assert.Contains("read-only", p, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("test_defect", p);
-        Assert.Contains("implementation_defect", p);
+        Assert.Contains("test-defect", p);
+        Assert.Contains("implementation-defect", p);
     }
 
     [Fact]
     public void VerifyV2_ReportsImplementationDefect_NamingRequirementDiscrepancyAndEvidence()
     {
         var p = Prompt("verify-v2");
-        Assert.Contains("implementation_defect", p);
+        Assert.Contains("implementation-defect", p);
         Assert.Contains("requirement", p, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("discrepancy", p, StringComparison.OrdinalIgnoreCase);
     }

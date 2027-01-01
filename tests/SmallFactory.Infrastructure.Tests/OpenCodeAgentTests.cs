@@ -143,11 +143,12 @@ public class OpenCodeAgentTests
         Assert.Equal("run", args[0]);
         Assert.Equal("json", args[Array.IndexOf(args, "--format") + 1]);
         Assert.Contains("--format", args);
-        Assert.Contains("--archived", args);
+        Assert.DoesNotContain("--archived", args);
         Assert.Contains("--auto", args);
         Assert.DoesNotContain("--standalone", args);
         Assert.DoesNotContain("--agent", args);
         Assert.DoesNotContain("--model", args);
+        Assert.Equal(["run", "--format", "json", "--auto", "--"], args[..^1]);
         Assert.False(File.Exists(Path.Combine(f.Workspace, ".opencode", "opencode.json")));
     }
 
@@ -213,12 +214,12 @@ public class OpenCodeAgentTests
         Assert.Equal("run", args[0]);
         Assert.Equal("json", args[Array.IndexOf(args, "--format") + 1]);
         Assert.Contains("--format", args);
-        Assert.Contains("--archived", args);
+        Assert.DoesNotContain("--archived", args);
         Assert.Contains("--standalone", args);
         Assert.Equal("no-tools", args[Array.IndexOf(args, "--agent") + 1]);
         Assert.Contains("--agent", args);
         Assert.DoesNotContain("--auto", args);
-        Assert.Equal("--", args[^2]);
+        Assert.Equal(["run", "--format", "json", "--standalone", "--agent", "no-tools", "--"], args[..^1]);
 
         using var config = JsonDocument.Parse(f.Config);
         AssertDenyAll(config.RootElement);

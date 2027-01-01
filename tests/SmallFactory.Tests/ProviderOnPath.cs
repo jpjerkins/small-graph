@@ -8,6 +8,8 @@ internal static class ProviderOnPath
     [ModuleInitializer]
     internal static void Add()
     {
+        // pausing prompt Actions read skills/ask-questions from here
+        Environment.SetEnvironmentVariable("SMALL_GRAPH_HOME", TestEnv.RepoRoot);
         var output = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar)); // bin/<configuration>/<framework>
         foreach (var provider in new[] { "Git", "DotNet" })
         {
