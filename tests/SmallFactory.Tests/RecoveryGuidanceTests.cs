@@ -7,10 +7,7 @@ namespace SmallFactory.Tests;
 /// <summary>
 /// Printed recovery guidance for Open Loops. Conventions these tests fix (the Intent leaves them open):
 /// <list type="bullet">
-/// <item>a printed command runs to the end of its line, so the line from <c>small-graph</c> on can be pasted into <c>sh</c>;</item>
-/// <item>the finish command is on its own (possibly indented) line starting <c>sh </c>, and works when run from the recorded workspace;</item>
-/// <item>the launcher's checkout is the recorded workspace: it holds <c>samples/recovery/finish-v3.sh</c>, and its default runs directory is
-/// <c>&lt;workspace&gt;/.small-graph/runs</c>.</item>
+/// <item>a printed command runs to the end of its line, so the line from <c>small-graph</c> on can be pasted into <c>sh</c>.</item>
 /// </list>
 /// </summary>
 public partial class CodeChangeV4Tests
@@ -225,7 +222,7 @@ public partial class CodeChangeV4Tests
         AssertNoGuidance(missing.Out + missing.Err);
     }
 
-    // ---- requirements 2-5: proposal for the stopped baseline-test case --------------------------------
+    // ---- the proposal for the stopped baseline-test case --------------------------------
 
     /// <summary>A recorded, ended v4 Run with an Open Loop, shaped like the engine's records, in a real Git checkout.</summary>
     private sealed class Recorded : IDisposable
@@ -318,35 +315,10 @@ public partial class CodeChangeV4Tests
         public void Dispose() => G.Dispose();
     }
 
-    /// <summary>The text appended after the unchanged Foreman proposal.</summary>
-    private static string Appended((int Code, string Out, string Err) r, string runId)
+    private static void AssertOnlyProposal((int Code, string Out, string Err) r, string runId)
     {
         Assert.True(r.Code == 0, r.Out + r.Err);
-        Assert.StartsWith(NormalProposal(runId), r.Out);
-        var section = r.Out[NormalProposal(runId).Length..];
-        Assert.Contains(Heading, section);
-        return section;
-    }
-
-    private static void AssertMentions(string text, params string[] words)
-    {
-        foreach (var w in words) Assert.Contains(w, text, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string FinishLine(string section) =>
-        Assert.Single(section.Split('\n').Select(l => l.Trim()), l => l.StartsWith("sh ") && l.Contains("finish-v3.sh"));
-
-    private static void AssertFinishInstructions(string section, string runId, string workspace, string argsFile)
-    {
-        Assert.Equal([runId], ShellArgs(FinishLine(section), workspace, Path.GetDirectoryName(argsFile)!, argsFile));
-        Assert.Matches(Regex.Escape(workspace) + @"(?![/\w])", section); // where to run it, not merely a path below it
-        AssertMentions(section, "confirm", "ready", "repair", "tests", "coverage", "verif", "commit", "merge", "push", "clean", "succe");
-
-        var close = Assert.Single(section.Split('\n'), l => l.Contains("small-graph loops close"));
-        Assert.Matches($@"small-graph loops close loop-{runId} --disposition \S.* --evidence ['""]?<finish-run-id>", close);
-        Assert.True(section.IndexOf(close, StringComparison.Ordinal) > section.IndexOf(FinishLine(section), StringComparison.Ordinal));
-        var prose = section.Replace(close, "");
-        AssertMentions(prose, "finish Run", "origin", "disposition", "resol");
+        Assert.Equal(NormalProposal(runId), r.Out);
     }
 
     private static void AssertNoFinish(string text)
@@ -355,43 +327,12 @@ public partial class CodeChangeV4Tests
         Assert.DoesNotContain("loops close", text);
     }
 
-    private static void AssertAuthorityExplained(string section, string worktree)
-    {
-        AssertMentions(section, "ended", "operator", "authori", "session", "baseline test", "proposal");
-        Assert.Matches("(?i)(limited|only)", section);
-        Assert.Contains(worktree, section);
-    }
-
     [Fact]
-    public async Task Proposal_BaselineDefectWithCandidate_AppendsAuthorityFinishAndClosureInstructions()
+    public async Task Proposal_BaselineDefectWithCandidate_IsExactlyTheProposal()
     {
         using var r = new Recorded();
 
-        var section = Appended(await r.ProposeAsync(), Recorded.Id);
-
-        AssertAuthorityExplained(section, r.Worktree);
-        AssertFinishInstructions(section, Recorded.Id, r.Ws, r.FinishArgs);
-    }
-
-    [Fact]
-    public async Task Proposal_InvokedFromTheWorkspaceWithTheDefaultRunsDir_OffersTheFinishCommand()
-    {
-        using var real = new Recorded(physicalPaths: true);
-
-        var result = await InDirectory(real.Ws, () => real.ProposeAsync(passRunsDir: false));
-
-        AssertFinishInstructions(Appended(result, Recorded.Id), Recorded.Id, real.Ws, real.FinishArgs);
-    }
-
-    [Fact]
-    public async Task Proposal_RunInACustomRunsDir_ExplainsAuthority_ButOmitsFinish()
-    {
-        using var r = new Recorded(customRunsDir: true);
-
-        var section = Appended(await r.ProposeAsync(), Recorded.Id);
-
-        AssertAuthorityExplained(section, r.Worktree);
-        AssertNoFinish(section);
+        AssertOnlyProposal(await r.ProposeAsync(), Recorded.Id);
     }
 
     [Fact]
@@ -457,7 +398,7 @@ public partial class CodeChangeV4Tests
     }
 
     [Fact]
-    public async Task Proposal_WithRecoveryInstructions_RemainsReadOnly()
+    public async Task Proposal_RemainsReadOnly()
     {
         using var r = new Recorded();
         Dictionary<string, string> Snapshot() => Directory.EnumerateFiles(r.Ws, "*", SearchOption.AllDirectories)
@@ -466,7 +407,7 @@ public partial class CodeChangeV4Tests
         var before = Snapshot();
         var head = r.G.Head(Recorded.Id);
 
-        Appended(await r.ProposeAsync(), Recorded.Id);
+        AssertOnlyProposal(await r.ProposeAsync(), Recorded.Id);
 
         Assert.Equal(before, Snapshot());
         Assert.Equal(head, r.G.Head(Recorded.Id));
@@ -495,10 +436,6 @@ public partial class CodeChangeV4Tests
 
         var printed = PrintedProposeArgs(s.Env, s.Out);
         var harness = s.Env.Script("foreman.sh", $"printf '%s' '{Foreman}'");
-        var section = Appended(await InvokeAsync([.. printed, "--harness", harness]), runId);
-
-        AssertAuthorityExplained(section, s.G.Worktree);
-        if (customRunsDir) AssertNoFinish(section);
-        else AssertFinishInstructions(section, runId, s.G.Ws, finishArgs);
+        AssertOnlyProposal(await InvokeAsync([.. printed, "--harness", harness]), runId);
     }
 }

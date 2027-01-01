@@ -88,7 +88,7 @@ public sealed partial class RunOperations
             if (editable is not null) store.Write(run.Id, editable, store.Read(run.Id, list!));
             frame.Pause = new PauseRecord
             {
-                Result = Lower(result.Result), Handoff = result.Artifacts["handoff"], Questions = list, Answers = editable,
+                Result = Lower(result.Result), Outcome = result.Outcome, Handoff = result.Artifacts["handoff"], Questions = list, Answers = editable,
                 Artifacts = new(result.Artifacts),
             };
             journal.Write("attempt.paused", ("step", frame.Step + 1), ("action", step.Action.Name), ("attempt", frame.Attempt),
@@ -130,6 +130,7 @@ public sealed partial class RunOperations
         if (frame.Pause!.Answers is { } editable)
             @out.WriteLine($"Answer the questions in {Path.Combine(store.RunDir(run.Id), editable)}");
         @out.WriteLine($"Then: small-graph resume {run.Id}{resumeOptions}");
+        if (Guidance(step, frame.Pause.Outcome) is { } guidance) @out.WriteLine($"\n{guidance}");
         return frame.Pause.Result == Lower(ActionResult.Fail) ? 1 : 0;
     }
 

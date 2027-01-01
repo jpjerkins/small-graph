@@ -1,4 +1,4 @@
 prompt: flows/actions/pass-tests.md
 outcomes:
   pass: { result: success, state: complete }
-  fail: { result: fail, state: complete }
+  fail: { result: fail, state: complete, guidance: "The tests could not be made to pass. Read the Action's summary, resolve the blocker, then retry." }

@@ -1,4 +1,4 @@
 prompt: flows/actions/cleanup.md
 outcomes:
   pass: { result: success, state: complete }
-  fail: { result: fail, state: complete }
+  fail: { result: fail, state: complete, guidance: "Cleanup failed. Read the Action's summary, resolve the blocker in the Run's worktree, then retry." }

@@ -6,5 +6,5 @@ parameters:
   base-commit: ""
 outcomes:
   red-confirmed: { result: success, state: complete }
-  red-not-confirmed: { result: fail, state: complete }
-  git-failed: { result: fail, state: failed }
+  red-not-confirmed: { result: fail, state: complete, guidance: "The named test did not fail as expected. Check the test and expected failure in the Run's worktree, then retry." }
+  git-failed: { result: fail, state: failed, guidance: "Git failed while checking. Inspect the evidence and repository state, fix the cause, then retry." }

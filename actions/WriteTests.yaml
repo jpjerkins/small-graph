@@ -1,4 +1,4 @@
 prompt: flows/actions/write-tests-v2.md
 outcomes:
   pass: { result: success, state: complete, description: "The tests are written, compile and fail for the right reason." }
-  fail: { result: fail, state: complete, description: "The Intent could not be expressed as failing tests." }
+  fail: { result: fail, state: complete, description: "The Intent could not be expressed as failing tests.", guidance: "The Intent could not be expressed as failing tests. Read the Action's summary, clarify the Intent, then retry." }

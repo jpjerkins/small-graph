@@ -2,5 +2,5 @@ command: small-graph-git commit
 parameters: { label: "" }
 outcomes:
   committed: { result: success, state: complete }
-  nothing-to-commit: { result: fail, state: complete }
-  git-failed: { result: fail, state: failed }
+  nothing-to-commit: { result: fail, state: complete, guidance: "There was nothing to commit. Check whether the change was made or already committed before retrying." }
+  git-failed: { result: fail, state: failed, guidance: "Inspect the Git repository state and reconcile any partial effects before retrying." }

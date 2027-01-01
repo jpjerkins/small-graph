@@ -1,5 +1,5 @@
 prompt: flows/actions/pass-tests-v2.md
 outcomes:
   pass: { result: success, state: complete, description: "The full test suite passes with the tests intact." }
-  suspected-test-defect: { result: fail, state: complete, description: "A test or fixture appears to be defective." }
-  fail: { result: fail, state: complete, description: "The tests could not be made to pass within the rules, or another blocker." }
+  suspected-test-defect: { result: fail, state: complete, description: "A test or fixture appears to be defective.", guidance: "A test or fixture looks defective. Check the named test and evidence, repair it or revise the Intent, then retry." }
+  fail: { result: fail, state: complete, description: "The tests could not be made to pass within the rules, or another blocker.", guidance: "The tests could not be made to pass. Read the Action's summary, resolve the blocker, then retry." }

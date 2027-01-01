@@ -2,6 +2,6 @@ prompt: flows/actions/verify-v2.md
 may-change: []
 outcomes:
   pass: { result: success, state: complete, description: "Every requirement is met with evidence and nothing conflicts with the Intent." }
-  test-defect: { result: fail, state: complete, description: "The tests or fixtures are defective." }
-  implementation-defect: { result: fail, state: complete, description: "The implementation misses a specific Intent requirement." }
-  fail: { result: fail, state: complete, description: "A requirement is unmet or unverifiable, or the finding is inconclusive." }
+  test-defect: { result: fail, state: complete, description: "The tests or fixtures are defective.", guidance: "The tests or fixtures are defective. Repair them in the Run's worktree, then retry." }
+  implementation-defect: { result: fail, state: complete, description: "The implementation misses a specific Intent requirement.", guidance: "The implementation misses a requirement. Fix it in the Run's worktree, then retry." }
+  fail: { result: fail, state: complete, description: "A requirement is unmet or unverifiable, or the finding is inconclusive.", guidance: "A requirement is unmet or could not be verified. Read the findings, resolve them in the Run's worktree, then retry." }

@@ -1,4 +1,4 @@
 command: dotnet build
 outcomes:
   passed: { result: success, state: complete, exit-code: 0 }
-  build-failed: { result: fail, state: complete, exit-code: 1 }
+  build-failed: { result: fail, state: complete, exit-code: 1, guidance: "The build failed. Read the errors in the evidence, fix them in the Run's worktree, then retry." }

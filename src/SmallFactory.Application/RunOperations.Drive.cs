@@ -182,6 +182,15 @@ public sealed partial class RunOperations
         store.Save(run);
         journal.Write("run.halted", ("run", run.Id), ("step", frame.Step + 1), ("action", step.Action.Name), ("reason", what));
         @out.WriteLine($"Run {run.Id} halted at step {frame.Step + 1} {step.Action.Name}: {what} — evidence: {Path.Combine(store.RunDir(run.Id), Evidence(frame, step))}");
+        @out.WriteLine();
+        var guidance = r.Outcome is null
+            ? "Inspect the evidence and check for partial effects before retrying."
+            : Guidance(step, r.Outcome);
+        if (guidance is not null) @out.WriteLine(guidance);
+        @out.WriteLine($"  small-graph retry {run.Id}{resumeOptions}");
         return r.State == AttemptState.Failed ? 2 : 1;
     }
+
+    private static string? Guidance(FactoryStep step, string? outcome) =>
+        step.Action.Outcomes.FirstOrDefault(o => o.Name == outcome)?.Guidance?.TrimEnd();
 }

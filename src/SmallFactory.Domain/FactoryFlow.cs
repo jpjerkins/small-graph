@@ -6,7 +6,7 @@ public enum AttemptState { Complete, Failed, Paused }
 
 public sealed record ActionOutcome(string Name, ActionResult Result, AttemptState State, int? ExitCode, string? Description = null,
     IReadOnlyList<string>? Artifacts = null,
-    IReadOnlyList<string>? Outputs = null);
+    IReadOnlyList<string>? Outputs = null, string? Guidance = null);
 
 /// <summary>Executable work: exactly one of <see cref="Script"/> (a full path), <see cref="Command"/> and <see cref="Prompt"/> (the file's text).</summary>
 public sealed record ActionDefinition(string Name, string? Script, string? Command, TimeSpan Timeout, IReadOnlyList<ActionOutcome> Outcomes,

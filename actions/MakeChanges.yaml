@@ -1,4 +1,4 @@
 prompt: flows/actions/make-changes.md
 outcomes:
   pass: { result: success, state: complete }
-  fail: { result: fail, state: complete }
+  fail: { result: fail, state: complete, guidance: "The changes could not be made. Read the Action's summary, resolve the blocker, then retry." }
