@@ -16,6 +16,7 @@ public partial class AgentSelectionTests
     private const string Proposal = """{"recipient":"operator","what_happened":"The loop records exit code 1.","question":"Collect the failed command.","authority":"The operator gathers evidence.","evidence":["journal.jsonl"],"missing":"the failed command"}""";
 
     private static readonly string[] Commands = ["run", "approve", "resume", "propose"];
+    private static readonly string[] Launching = ["run", "propose"]; // approve and resume refuse these legacy Runs
 
     // ---- fakes -----------------------------------------------------------------------------------------
 
@@ -199,7 +200,7 @@ public partial class AgentSelectionTests
     public static TheoryData<string, string?> CommandsByAgent()
     {
         var data = new TheoryData<string, string?>();
-        foreach (var c in Commands)
+        foreach (var c in Launching)
             foreach (var a in new[] { null, "claude", "opencode" })
                 data.Add(c, a);
         return data;
@@ -257,7 +258,7 @@ public partial class AgentSelectionTests
     public static TheoryData<string, string, bool> CommandsByModel()
     {
         var data = new TheoryData<string, string, bool>();
-        foreach (var c in Commands)
+        foreach (var c in Launching)
         {
             data.Add(c, "openrouter/vendor/model#variant", false);
             data.Add(c, "openrouter/vendor/a model with  spaces", true);
@@ -287,28 +288,32 @@ public partial class AgentSelectionTests
     [Theory]
     [InlineData("approve")]
     [InlineData("resume")]
-    public async Task OpenCodeSettings_AreNeitherPersistedNorRestored(string command)
+    public async Task OpenCodeSettings_AreNotPersisted_AndTheLegacyRunIsRefused(string command)
     {
         const string model = "zzvendor/distinct-model-7f3q#hi";
         using var s = await Scenario.PrepareAsync(command, "opencode", "--agent", "opencode", "--model", model);
-        var starter = command == "approve" ? "starter" : "asker";
-        void AssertNotPersisted()
-        {
-            var yaml = File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml"));
-            Assert.DoesNotContain("distinct-model-7f3q", yaml);
-            Assert.DoesNotContain("opencode", yaml, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(Path.Combine(s.Env.Root, starter), yaml);
-        }
-        AssertNotPersisted();
+        var yaml = File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml"));
+        Assert.DoesNotContain("distinct-model-7f3q", yaml);
+        Assert.DoesNotContain("opencode", yaml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Path.Combine(s.Env.Root, command == "approve" ? "starter" : "asker"), yaml);
+
+        await AssertRefusedAsLegacyAsync(s);
+    }
+
+    /// <summary>A valid invocation is refused, launching nothing and changing nothing.</summary>
+    private static async Task AssertRefusedAsLegacyAsync(Scenario s, params string[] options)
+    {
+        string State() => File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml")) + File.ReadAllText(Path.Combine(s.Env.RunDir, "journal.jsonl"));
+        var before = State();
         var starts = Launches(s.Env, "starter").Count;
 
-        var argv = await s.LaunchAsync("claude");
+        var (code, o, e) = await s.InvokeAsync(options);
 
-        AssertProtocol("claude", argv);
-        Assert.DoesNotContain("--model", argv);
-        Assert.DoesNotContain(model, argv);
-        Assert.Equal(starts, Launches(s.Env, "starter").Count); // the starting executable is not restored
-        AssertNotPersisted();
+        Assert.True(code == 3, o + e);
+        Assert.Contains("pre-sequences", e);
+        AssertNothingLaunched(s.Env);
+        Assert.Equal(starts, Launches(s.Env, "starter").Count);
+        Assert.Equal(before, State());
     }
 
     // ---- requirement 5: invalid options ----------------------------------------------------------------

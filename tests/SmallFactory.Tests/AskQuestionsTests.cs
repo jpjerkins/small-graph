@@ -84,7 +84,7 @@ public class AskQuestionsTests
     private static string HandoffPath(TestEnv env) => Path.Combine(env.RunDir, JobField(env, "handoff"));
 
     private static Task<(int Code, string Out, string Err)> Resume(TestEnv env) =>
-        env.RunAsync(["resume", RunId(env), "--runs-dir", env.RunsDir, "--harness", env.Harness]);
+        env.ContinueLegacyAsync("resume", RunId(env));
 
     /// <summary>The manual procedure: set status, recipient, answer and answered_by beside one question, leaving the rest as is.</summary>
     private static void Answer(string yamlPath, string qid, string? recipient, string? answer, string? by, string status = "answered")

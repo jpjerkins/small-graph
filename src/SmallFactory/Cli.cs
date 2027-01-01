@@ -156,7 +156,7 @@ public static class Cli
         new(new AgenticRunner(agent), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
             new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers());
 
-    private static int Report(RunResult result, string runsDir, TextWriter @out, TextWriter err)
+    internal static int Report(RunResult result, string runsDir, TextWriter @out, TextWriter err)
     {
         var id = result.RunId;
         switch (result.Status)

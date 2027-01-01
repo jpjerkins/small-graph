@@ -99,7 +99,7 @@ public class CheckTestInventoryRunTests
         var (_, o, e) = await g.Env.RunAsync();
         Assert.True(Directory.Exists(g.Env.RunsDir), o + e);
 
-        var (code, output, error) = await g.Env.RunAsync(["approve", g.RunId, "--runs-dir", g.Env.RunsDir, "--harness", g.Env.Harness]);
+        var (code, output, error) = await g.Env.ContinueLegacyAsync("approve", g.RunId);
 
         Assert.True(code == 1, output + error);
         Assert.Equal("tests_modified", g.Env.Jobs()[^1]["reason"]);
