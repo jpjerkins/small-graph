@@ -32,6 +32,9 @@ public static class Propose
             _ => Error(err, "error: harness response has no structured_output; rerun the command"));
     }
 
+    public static Task<int> RunAsync(IFactoryRunStore store, IFactoryLoader loader, string runId, IAgent agent,
+        string runsDirOption, TextWriter @out, TextWriter err, CancellationToken ct) => throw new NotImplementedException();
+
     private static int Error(TextWriter err, string line, int code = 2)
     {
         err.WriteLine(line);

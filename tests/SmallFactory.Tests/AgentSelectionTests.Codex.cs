@@ -1,6 +1,6 @@
 namespace SmallFactory.Tests;
 
-/// <summary>`--agent codex` on run, resume and loops propose, driven through the CLI with a fake `codex`.</summary>
+/// <summary>`--agent codex` on run, resume and propose, driven through the CLI with a fake `codex`.</summary>
 public partial class AgentSelectionTests
 {
     /// <summary>What a fake prints to answer in the Codex protocol: JSONL events, and the answer in the --output-last-message file.</summary>
@@ -12,9 +12,9 @@ public partial class AgentSelectionTests
         """;
 
     /// <summary>A scenario whose PATH `codex` is a recording fake speaking the Codex protocol.</summary>
-    private static Scenario CodexScenario(string command)
+    private static async Task<Scenario> CodexScenarioAsync(string command)
     {
-        var s = Scenario.Prepare(command);
+        var s = await Scenario.PrepareAsync(command);
         File.Move(Fake(s.Env, "codex", "codex"), Path.Combine(s.Env.Root, "bin", "codex"), overwrite: true);
         return s;
     }
@@ -27,7 +27,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(AgentCommands))]
     public async Task CodexAgentOption_SelectsTheCodexProtocolAndDefaultExecutable(string command)
     {
-        using var s = CodexScenario(command);
+        using var s = await CodexScenarioAsync(command);
 
         var argv = await s.LaunchAsync("codex", "--agent", "codex");
 
@@ -39,7 +39,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(AgentCommands))]
     public async Task CodexHarnessOption_OverridesOnlyTheExecutable(string command)
     {
-        using var s = CodexScenario(command);
+        using var s = await CodexScenarioAsync(command);
         var custom = Fake(s.Env, "my-agent", "codex");
 
         var argv = await s.LaunchAsync("my-agent", "--agent", "codex", "--harness", custom);
@@ -50,7 +50,7 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task Run_RelativeHarnessPath_IsResolvedFromTheCurrentDirectory_WithCodexProtocol()
     {
-        using var s = CodexScenario("run");
+        using var s = await CodexScenarioAsync("run");
         Fake(s.Env, "fake-codex", "codex");
         var old = Environment.CurrentDirectory;
         Environment.CurrentDirectory = s.Env.Root;
@@ -64,12 +64,12 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task CodexPropose_CompletesWithAReadOnlyNoToolsRequest()
     {
-        using var s = CodexScenario("propose");
+        using var s = await CodexScenarioAsync("propose");
 
         var (code, stdout, stderr) = await s.InvokeAsync("--agent", "codex");
 
         Assert.True(code == 0, stdout + stderr);
-        Assert.Contains($"Proposal for {LoopId}", stdout);
+        Assert.Contains($"Proposal for {s.HaltedId}", stdout);
         Assert.Contains("Collect the failed command.", stdout);
         var options = OptionsOf(Assert.Single(Launches(s.Env, "codex")));
         Assert.Equal("read-only", options[Array.IndexOf(options, "--sandbox") + 1]);
@@ -95,7 +95,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(CodexCommandsByModel))]
     public async Task CodexModel_IsForwardedUnchangedAsOneArgument(string command, string model, bool modelFirst)
     {
-        using var s = CodexScenario(command);
+        using var s = await CodexScenarioAsync(command);
         string[] agentOption = ["--agent", "codex"], modelOption = ["--model", model];
 
         var argv = await s.LaunchAsync("codex", modelFirst ? [.. modelOption, .. agentOption] : [.. agentOption, .. modelOption]);
@@ -145,12 +145,14 @@ public partial class AgentSelectionTests
         string[] args = command switch
         {
             "run" => env.Args(harness: false),
-            "propose" => ["loops", "propose", LoopId, "--runs-dir", env.RunsDir],
+            "propose" => ["propose", await env.HaltedRunAsync(), "--runs-dir", env.RunsDir],
             _ => [command, RunId, "--runs-dir", env.RunsDir],
         };
-        if (command == "propose") MakeLoop(env);
 
-        AssertSomeUsageError(await env.RunAsync([.. args, .. options]));
+        var result = await env.RunAsync([.. args, .. options]);
+
+        AssertSomeUsageError(result);
+        Assert.DoesNotContain("unknown command", result.Err);
 
         AssertNothingLaunched(env);
         if (command == "run") Assert.False(Directory.Exists(env.RunsDir));
@@ -173,7 +175,7 @@ public partial class AgentSelectionTests
 
     [Theory]
     [InlineData("small-graph run ")]
-    [InlineData("small-graph loops propose <loop-id>")]
+    [InlineData("small-graph propose <run-id>")]
     [InlineData("small-graph resume <run-id>")]
     public void Usage_ListsCodexAmongTheAgentsOnAgentCommands(string command)
     {
@@ -185,8 +187,6 @@ public partial class AgentSelectionTests
 
     [Theory]
     [InlineData("small-graph capacity-check")]
-    [InlineData("small-graph loops list")]
-    [InlineData("small-graph loops close")]
     public void Usage_DoesNotListCodexOnOtherCommands(string command) =>
         Assert.DoesNotContain("codex", Assert.Single(Cli.Usage.Split('\n'), l => IsCommandLine(l) && l.Contains(command)), StringComparison.OrdinalIgnoreCase);
 
@@ -200,7 +200,9 @@ public partial class AgentSelectionTests
             && s.Contains("executable", StringComparison.OrdinalIgnoreCase) && s.Contains("codex", StringComparison.OrdinalIgnoreCase));
 
     [Fact]
-    public void Usage_ExplainsThatModelIsForOpenCodeAndCodex() =>
-        Assert.Contains(UsageSentences(), s => s.Contains("--model", StringComparison.Ordinal)
-            && s.Contains("opencode", StringComparison.OrdinalIgnoreCase) && s.Contains("codex", StringComparison.OrdinalIgnoreCase));
+    public void Usage_DoesNotRestrictModelOnPropose()
+    {
+        Assert.DoesNotContain("loops propose", Cli.Usage);
+        Assert.DoesNotContain("--model for OpenCode and Codex only", Cli.Usage);
+    }
 }
