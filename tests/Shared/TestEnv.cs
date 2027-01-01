@@ -33,11 +33,13 @@ public sealed partial class TestEnv : IDisposable
         Environment.SetEnvironmentVariable("SMALL_GRAPH_HOME", RepoRoot); // agentic prompts resolve skills/ask-questions via SMALL_GRAPH_HOME
         Directory.CreateDirectory(Workspace);
         Directory.CreateDirectory(Path.Combine(FlowDir, "actions"));
+        File.WriteAllText(Path.Combine(FlowDir, "factory.yaml"), "");
         File.WriteAllText(Intent, "# Intent\nDo the thing.\n");
-        foreach (var a in new[] { "write-tests", "pass-tests", "verify" })
-            File.WriteAllText(Path.Combine(FlowDir, "actions", a + ".md"), $"# {a}\nPrompt for {a}.\n");
+        File.WriteAllText(Path.Combine(FlowDir, "write.md"), "Do the work.\n");
+        File.WriteAllText(Path.Combine(FlowDir, "actions", "Write.yaml"),
+            "prompt: write.md\noutcomes:\n  pass: { result: success, state: complete }\n  fail: { result: fail, state: complete }\n");
         Harness = Script("harness.sh", HarnessBody(Success));
-        WriteFlow(StandardFlow(0.80));
+        WriteFlow("sequences:\n  main:\n    - Write\n");
     }
 
     public string Script(string name, string body) => _scripts.Script(name, body);
@@ -45,22 +47,6 @@ public sealed partial class TestEnv : IDisposable
     /// <summary>Writes a file named after the job's step into the workspace, then prints <paramref name="json"/>.</summary>
     public static string HarnessBody(string json) =>
         $"echo \"$2\" > \"$PWD/prompt-$(date +%s%N)-$$.txt\"\nprintf '%s' '{json}'";
-
-    public string CheckScript(double lineRate, int exitCode = 0) => Script("check.sh",
-        $"mkdir -p cov/a && printf '<coverage line-rate=\"{lineRate.ToString(System.Globalization.CultureInfo.InvariantCulture)}\" />' > cov/a/coverage.cobertura.xml\necho check-output\nexit {exitCode}");
-
-    public string StandardFlow(double threshold, string? command = null, string verify = "  - action: /verify\n") =>
-        $"""
-        name: test
-        steps:
-          - action: /write-tests
-          - action: /pass-tests
-          - action: CheckTests
-            command: {command ?? "sh " + Path.Combine(Root, "check.sh")}
-            coverage_dir: cov
-            min_line_rate: {threshold.ToString(System.Globalization.CultureInfo.InvariantCulture)}
-        {verify}
-        """.Replace("\n", "\n").TrimEnd() + "\n";
 
     public void WriteFlow(string yaml) => File.WriteAllText(FlowFile, yaml);
 
@@ -77,12 +63,8 @@ public sealed partial class TestEnv : IDisposable
     public Dictionary<string, object> RunYaml() =>
         new DeserializerBuilder().Build().Deserialize<Dictionary<string, object>>(File.ReadAllText(Path.Combine(RunDir, "run.yaml")));
 
-    public List<Dictionary<object, object>> Jobs() => ((List<object>)RunYaml()["jobs"]).Cast<Dictionary<object, object>>().ToList();
-
     public List<System.Text.Json.JsonElement> Journal() =>
         File.ReadAllLines(Path.Combine(RunDir, "journal.jsonl")).Select(l => System.Text.Json.JsonDocument.Parse(l).RootElement.Clone()).ToList();
-
-    public List<string> Events() => Journal().Select(j => j.GetProperty("event").GetString()!).ToList();
 
     public static bool IsAlive(int pid) => ScriptEnv.IsAlive(pid);
 

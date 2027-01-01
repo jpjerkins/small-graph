@@ -61,15 +61,4 @@ public sealed class QuestionList
             if (q.Follows is not null && !Questions.Any(x => x.Id == q.Follows)) throw new InvalidQuestionsException($"invalid question list: {who} follows unknown question {q.Follows}");
         }
     }
-
-    /// <summary>A later attempt must repeat every earlier question and leave recorded answers as they were.</summary>
-    public void CheckCarriedOver(QuestionList earlier)
-    {
-        foreach (var p in earlier.Questions)
-        {
-            var n = Questions.FirstOrDefault(q => q.Id == p.Id) ?? throw new InvalidQuestionsException($"invalid question list: earlier question {p.Id} is missing");
-            if (!string.IsNullOrWhiteSpace(p.Answer) && (n.Answer != p.Answer || n.AnsweredBy != p.AnsweredBy))
-                throw new InvalidQuestionsException($"invalid question list: recorded answer to question {p.Id} was changed");
-        }
-    }
 }

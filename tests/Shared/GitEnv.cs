@@ -65,33 +65,8 @@ public sealed class GitEnv : IDisposable
         return p;
     }
 
-    /// <summary>Runs one deterministic Action directly, with the workspace <see cref="Ws"/> as the current workspace.</summary>
-    public async Task<(JobResult R, string Output)> RunAsync(string action, TimeSpan? timeout = null, CancellationToken ct = default)
-    {
-        var step = new Step(action, false, timeout ?? TimeSpan.FromMinutes(5), null, null, null, 0);
-        using var j = new Journal(Path.Combine(Root, "journal.jsonl"));
-        var ctx = new JobContext(step, "4-job", JobDir, RunDir, Ws, Path.Combine(RunDir, "intent.md"), Path.Combine(JobDir, "changes.md"), j, new GitCli(), new FileRunStore(Root));
-        var r = await new DeterministicRunner().RunAsync(ctx, ct);
-        var outp = Path.Combine(JobDir, "command-output.txt");
-        return (r, File.Exists(outp) ? File.ReadAllText(outp) : "");
-    }
-
-    public void MakeExecutable(string p)
-    {
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(p, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-
     public string Head(string rev = "HEAD") => Git(Ws, "rev-parse", rev).Trim();
-    public string RemoteHead(string branch = "main") => Git(Remote, "rev-parse", branch).Trim();
-    public int Commits() => int.Parse(Git(Ws, "rev-list", "--count", "HEAD").Trim());
-    public string[] HeadFiles() => Git(Ws, "show", "--name-status", "--format=", "HEAD").Split('\n', StringSplitOptions.RemoveEmptyEntries);
     public bool BranchExists(string name) => Git(Ws, "branch", "--list", name).Trim() != "";
 
     public void Dispose() { try { Directory.Delete(Root, true); } catch (IOException) { } }
-
-    public static Completed Done(JobResult r) => r.Match(
-        c => c,
-        f => throw new Xunit.Sdk.XunitException("Failed: " + f.Reason),
-        _ => throw new Xunit.Sdk.XunitException("Interrupted"),
-        _ => throw new Xunit.Sdk.XunitException("AwaitingAnswers"));
 }

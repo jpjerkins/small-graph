@@ -9,6 +9,15 @@ namespace SmallFactory.Tests;
 /// </summary>
 public partial class CodeChangeV4Tests
 {
+    private static string RepoRoot()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "flows", "code-change-v1.yaml"))) d = d.Parent;
+        return d?.FullName ?? throw new InvalidOperationException("repo root not found");
+    }
+
+    private static string Shipped => Path.Combine(RepoRoot(), "flows");
+
     private static string V4 => Path.Combine(Shipped, "code-change-v4.yaml");
 
     private static readonly string[] Steps =
@@ -19,6 +28,37 @@ public partial class CodeChangeV4Tests
 
     private static List<FactoryStep> MainSteps() =>
         new FactoryFileLoader().Load(V4).Sequences["main"].Select(n => Assert.IsType<FactoryStep>(n)).ToList();
+
+    private static string Prompt(string n) => File.ReadAllText(Path.Combine(Shipped, "actions", n + ".md"));
+
+    [Fact]
+    public void PassTestsV2_ReportsSuspectedTestDefect_InsteadOfEditingTests() =>
+        Assert.Contains("suspected_test_defect", Prompt("pass-tests-v2"));
+
+    [Fact]
+    public void VerifyV2_CanReportTestDefect_EvenWhenGreen()
+    {
+        Assert.Contains("test_defect", Prompt("verify-v2"));
+        Assert.Contains("green", Prompt("verify-v2"), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Diagnose_IsReadOnly_AndNamesItsVerdicts()
+    {
+        var p = Prompt("diagnose-test-failure");
+        Assert.Contains("read-only", p, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("test_defect", p);
+        Assert.Contains("implementation_defect", p);
+    }
+
+    [Fact]
+    public void VerifyV2_ReportsImplementationDefect_NamingRequirementDiscrepancyAndEvidence()
+    {
+        var p = Prompt("verify-v2");
+        Assert.Contains("implementation_defect", p);
+        Assert.Contains("requirement", p, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("discrepancy", p, StringComparison.OrdinalIgnoreCase);
+    }
 
     // ---- definitions ----
 

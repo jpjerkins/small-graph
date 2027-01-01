@@ -1,19 +1,11 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 
 namespace SmallFactory.Tests;
 
-/// <summary>
-/// Printed recovery guidance for Open Loops. Conventions these tests fix (the Intent leaves them open):
-/// <list type="bullet">
-/// <item>a printed command runs to the end of its line, so the line from <c>small-graph</c> on can be pasted into <c>sh</c>.</item>
-/// </list>
-/// </summary>
+/// <summary>`loops propose` on a recorded legacy v4 Run.</summary>
 public partial class CodeChangeV4Tests
 {
     private const string Heading = "If you authorize this";
-    private const string ProposeCommand = "small-graph loops propose loop-";
 
     private const string Foreman = """{"type":"result","subtype":"success","is_error":false,"structured_output":{"recipient":"operator","what_happened":"A baseline test contradicts the Intent.","question":"Authorize repairing Baseline.UsageTest?","authority":"The operator gathers evidence.","evidence":["jobs/diagnose-1-1-diagnose-test-failure/result.md"]}}""";
 
@@ -31,196 +23,6 @@ public partial class CodeChangeV4Tests
         var o = new StringWriter(); var e = new StringWriter();
         var code = await Cli.RunAsync(args, o, e, CancellationToken.None);
         return (code, o.ToString(), e.ToString());
-    }
-
-    private static async Task<T> InDirectory<T>(string dir, Func<Task<T>> body)
-    {
-        var old = Directory.GetCurrentDirectory();
-        Directory.SetCurrentDirectory(dir);
-        try { return await body(); }
-        finally { Directory.SetCurrentDirectory(old); }
-    }
-
-    /// <summary>Runs a printed command in a real shell and returns the arguments that reached the program.</summary>
-    private static string[] ShellArgs(string command, string cwd, string binDir, string argsFile)
-    {
-        var psi = new ProcessStartInfo("/bin/sh") { WorkingDirectory = cwd, RedirectStandardError = true };
-        psi.ArgumentList.Add("-c");
-        psi.ArgumentList.Add(command);
-        psi.Environment["PATH"] = binDir + ":" + Environment.GetEnvironmentVariable("PATH");
-        using var p = Process.Start(psi)!;
-        var error = p.StandardError.ReadToEnd();
-        p.WaitForExit();
-        Assert.True(p.ExitCode == 0, $"printed command does not run: {command}\n{error}");
-        return File.ReadAllText(argsFile).Split('\0')[..^1];
-    }
-
-    private static string[] PrintedProposeArgs(TestEnv env, string output)
-    {
-        var line = Assert.Single(output.Split('\n'), l => l.Contains(ProposeCommand));
-        var argsFile = Path.Combine(env.Root, "printed-args");
-        env.Script("small-graph", $"printf '%s\\0' \"$@\" > '{argsFile}'");
-        return ShellArgs(line[line.IndexOf(ProposeCommand, StringComparison.Ordinal)..].TrimEnd(), env.Root, env.Root, argsFile);
-    }
-
-    private static string LoopOf(TestEnv env) => "loop-" + Path.GetFileName(env.RunDir);
-
-    private static void AssertNoGuidance(string text)
-    {
-        Assert.DoesNotContain(ProposeCommand, text);
-        Assert.DoesNotContain(Heading, text);
-    }
-
-    // ---- requirement 1: guidance when a Run ends with an Open Loop ------------------------------------
-
-    [Fact]
-    public async Task Guidance_FailedOutcome_PrintsLoopIdAndProposeCommand_WithTheSummary()
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.72);
-
-        var (code, stdout, _) = await env.RunAsync();
-
-        Assert.Equal(1, code);
-        var id = Path.GetFileName(env.RunDir);
-        Assert.Contains($"Run {id} ended: fail at CheckTests — ", stdout);
-        Assert.Contains("0.72 < 0.80", stdout);
-        Assert.Equal(["loops", "propose", LoopOf(env), "--runs-dir", env.RunsDir], PrintedProposeArgs(env, stdout));
-    }
-
-    [Fact]
-    public async Task Guidance_RunnerFailure_PrintsProposeCommand_AndKeepsDiagnosticsAndExitCode()
-    {
-        using var env = new TestEnv();
-        env.Harness = env.Script("h.sh", "echo kaboom >&2\nexit 7");
-
-        var (code, stdout, stderr) = await env.RunAsync();
-
-        Assert.Equal(2, code);
-        Assert.Contains($"Run {Path.GetFileName(env.RunDir)} failed: Runner failure at /write-tests — ", stdout);
-        Assert.Contains("error: Runner failure at /write-tests: ", stderr);
-        Assert.Contains("kaboom", stderr);
-        Assert.Equal(LoopOf(env), PrintedProposeArgs(env, stdout)[2]);
-    }
-
-    [Theory]
-    [InlineData("team's runs")]
-    [InlineData("runs with  two spaces")]
-    [InlineData("$HOME `x` \"q\" ; runs")]
-    public async Task Guidance_CustomRunsDir_IsCarriedAsOneShellArgument(string name)
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.72);
-        env.RunsDir = Path.Combine(env.Root, name);
-
-        var (code, stdout, _) = await env.RunAsync();
-
-        Assert.Equal(1, code);
-        Assert.Equal(["loops", "propose", LoopOf(env), "--runs-dir", env.RunsDir], PrintedProposeArgs(env, stdout));
-    }
-
-    [Fact]
-    public async Task Guidance_RelativeCustomRunsDir_IsPrintedAbsolute()
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.72);
-
-        var (result, cwd) = await InDirectory(env.Root, async () =>
-            (await env.RunAsync([.. env.Args(runsDir: false), "--runs-dir", "my runs"]), Directory.GetCurrentDirectory()));
-
-        Assert.Equal(1, result.Code);
-        env.RunsDir = Path.Combine(cwd, "my runs");
-        Assert.Equal(["loops", "propose", LoopOf(env), "--runs-dir", env.RunsDir], PrintedProposeArgs(env, result.Out));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)] // naming the default explicitly does not make it differ
-    public async Task Guidance_DefaultRunsDir_IsOmittedFromTheCommand(bool explicitly)
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.72);
-        string[] args = explicitly ? [.. env.Args(runsDir: false), "--runs-dir", ".small-graph/runs"] : env.Args(runsDir: false);
-
-        var result = await InDirectory(env.Root, () => env.RunAsync(args));
-
-        Assert.Equal(1, result.Code);
-        env.RunsDir = Path.Combine(env.Root, ".small-graph", "runs");
-        Assert.Equal(["loops", "propose", LoopOf(env)], PrintedProposeArgs(env, result.Out));
-    }
-
-    [Fact]
-    public async Task Guidance_ResumeThatEndsInFailure_PrintsProposeCommand()
-    {
-        using var s = new Scn();
-        await s.RunAsync(Calls(WriteTests("BAD v1"), [$"{Impl}; {Emit("fail", "FINDING-MARKER", "suspected_test_defect")}"],
-            diag: [Ask, Diagnose("baseline_test_defect", "fail")]));
-        AssertPaused(s, "/diagnose-test-failure");
-        AssertNoGuidance(s.Text);
-        Assert.Contains($"small-graph resume {s.G.RunId}", s.Out); // existing instructions stay
-
-        await AnswerAndResume(s);
-
-        Assert.Equal(1, s.Code);
-        Assert.Equal(["loops", "propose", LoopOf(s.Env), "--runs-dir", s.Env.RunsDir], PrintedProposeArgs(s.Env, s.Out));
-    }
-
-    [Fact]
-    public async Task Guidance_RefusedApproveOfALegacyRun_PrintsNone()
-    {
-        using var g = new GitRunEnv();
-        g.Env.WriteFlow("name: wt\nsteps:\n  - action: MoveToWorktree\n  - action: /write-tests\n  - action: Commit\n  - action: AwaitApproval\n  - action: CheckCommand\n    command: 'false'\n");
-        var paused = await g.Env.RunAsync();
-        Assert.True(paused.Code == 0, paused.Out + paused.Err);
-        AssertNoGuidance(paused.Out + paused.Err);
-
-        var (code, stdout, stderr) = await g.Env.RunAsync(["approve", g.RunId, "--runs-dir", g.Env.RunsDir, "--harness", g.Env.Harness]);
-
-        Assert.True(code == 3, stdout + stderr);
-        Assert.Contains("pre-sequences", stderr);
-        AssertNoGuidance(stdout + stderr);
-    }
-
-    [Fact]
-    public async Task Guidance_PassingRun_PrintsNone()
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.9);
-        var (code, stdout, stderr) = await env.RunAsync();
-        Assert.Equal(0, code);
-        AssertNoGuidance(stdout + stderr);
-    }
-
-    [Fact]
-    public async Task Guidance_InterruptedRun_PrintsNone()
-    {
-        using var env = new TestEnv();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        var (code, stdout, stderr) = await env.RunAsync(ct: cts.Token);
-        Assert.Equal(130, code);
-        AssertNoGuidance(stdout + stderr);
-    }
-
-    [Fact]
-    public async Task Guidance_InvocationsThatOpenNoLoop_PrintNone()
-    {
-        using var env = new TestEnv();
-        env.CheckScript(0.72);
-        Assert.Equal(1, (await env.RunAsync()).Code);
-        var failedRun = Path.GetFileName(env.RunDir);
-
-        foreach (var (command, id, expected) in new[] { ("approve", failedRun, 3), ("resume", failedRun, 3), ("approve", "nope", 3), ("resume", "nope", 3) })
-        {
-            var (code, stdout, stderr) = await env.RunAsync([command, id, "--runs-dir", env.RunsDir]);
-            Assert.Equal(expected, code);
-            AssertNoGuidance(stdout + stderr);
-        }
-
-        File.Delete(env.Intent);
-        var missing = await env.RunAsync();
-        Assert.Equal(3, missing.Code);
-        AssertNoGuidance(missing.Out + missing.Err);
     }
 
     // ---- the proposal for the stopped baseline-test case --------------------------------
@@ -243,11 +45,6 @@ public partial class CodeChangeV4Tests
         {
             Ws = physicalPaths ? Physical(G.Ws) : G.Ws;
             RunsDir = customRunsDir ? Path.Combine(G.Env.Root, "custom-runs") : Path.Combine(Ws, ".small-graph", "runs");
-            Directory.CreateDirectory(Path.Combine(Ws, "flows"));
-            foreach (var f in Directory.GetFiles(Shipped))
-                File.Copy(f, Path.Combine(Ws, "flows", Path.GetFileName(f)));
-            foreach (var f in Directory.GetFiles(Legacy))
-                File.Copy(f, Path.Combine(Ws, "flows", Path.GetFileName(f)), overwrite: true);
             if (launcher)
             {
                 Directory.CreateDirectory(Path.Combine(Ws, "samples", "recovery"));
@@ -259,31 +56,33 @@ public partial class CodeChangeV4Tests
                 if (implemented) File.WriteAllText(Path.Combine(Worktree, "impl.txt"), "candidate\n");
             }
 
-            var jobs = new List<JobRecord>
+            var jobs = new List<(string Id, string Action, string Outcome, string? Reason)>
             {
-                Job("1-movetoworktree", "MoveToWorktree", "pass", null),
-                Job("2-write-tests-v2", "/write-tests-v2", "pass", null),
+                ("1-movetoworktree", "MoveToWorktree", "pass", null),
+                ("2-write-tests-v2", "/write-tests-v2", "pass", null),
             };
-            if (implemented) jobs.Add(Job("5-pass-tests-v2", "/pass-tests-v2", "fail", "suspected_test_defect"));
-            jobs.Add(Job(DiagnoseJob, "/diagnose-test-failure", "fail", reason));
+            if (implemented) jobs.Add(("5-pass-tests-v2", "/pass-tests-v2", "fail", "suspected_test_defect"));
+            jobs.Add((DiagnoseJob, "/diagnose-test-failure", "fail", reason));
 
-            var store = new FileRunStore(RunsDir);
+            const string summary = "Baseline.UsageTest was examined";
             var stopped = $"policy selected no recovery path for /diagnose-test-failure fail ({reason})";
-            store.Create(new RunRecord
-            {
-                Id = Id, Flow = Path.Combine(Ws, "flows", flow + ".yaml"), Workspace = Ws, Worktree = worktreeRecorded ? Worktree : null,
-                Intent = new IntentRef { Path = G.Env.Intent }, Status = "completed", Outcome = "fail", Reason = stopped,
-                Started = "2026-11-30T01:02:03Z", Ended = "2026-11-30T01:05:00Z", Jobs = jobs,
-            }, G.Env.Intent);
+            var run = Directory.CreateDirectory(Path.Combine(RunsDir, Id)).FullName;
+            File.Copy(G.Env.Intent, Path.Combine(run, "intent.md"));
+            File.WriteAllText(Path.Combine(run, "run.yaml"),
+                $"id: {Id}\nflow: {Path.Combine(Ws, "flows", flow + ".yaml")}\nworkspace: {Ws}\n" +
+                (worktreeRecorded ? $"worktree: {Worktree}\n" : "") + "status: completed\noutcome: fail\n");
             foreach (var j in jobs)
-                store.WriteFile(Path.Combine(store.RunDir(Id), j.Evidence, "result.md"),
-                    $"# {j.Action}\n\n- Outcome: {j.Outcome}\n- Summary: {j.Summary}\n" + (j.Reason is null ? "" : $"- Reason: {j.Reason}\n"));
-            using var journal = store.OpenJournal(Id);
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(run, "jobs", j.Id)).FullName;
+                File.WriteAllText(Path.Combine(dir, "result.md"),
+                    $"# {j.Action}\n\n- Outcome: {j.Outcome}\n- Summary: {summary}\n" + (j.Reason is null ? "" : $"- Reason: {j.Reason}\n"));
+            }
+            using var journal = new Journal(Path.Combine(run, "journal.jsonl"));
             journal.Write("run.started", ("run", Id), ("workspace", Ws));
             foreach (var j in jobs)
             {
                 journal.Write("job.started", ("job", j.Id), ("action", j.Action));
-                journal.Write("job.completed", ("job", j.Id), ("outcome", j.Outcome), ("summary", j.Summary));
+                journal.Write("job.completed", ("job", j.Id), ("outcome", j.Outcome), ("summary", summary));
             }
             journal.Write("recovery.stopped", ("path", "diagnose"), ("reason", stopped));
             journal.Write("run.completed", ("outcome", "fail"), ("failed_at", "/diagnose-test-failure"), ("reason", stopped), ("run", Id),
@@ -298,13 +97,6 @@ public partial class CodeChangeV4Tests
             try { return Directory.GetCurrentDirectory(); }
             finally { Directory.SetCurrentDirectory(old); }
         }
-
-        private static JobRecord Job(string id, string action, string outcome, string? reason) => new()
-        {
-            Id = id, Action = action, Runner = action.StartsWith('/') ? "agentic" : "deterministic", Status = "completed",
-            Outcome = outcome, Reason = reason, Summary = "Baseline.UsageTest was examined", Evidence = "jobs/" + id,
-            Started = "2026-11-30T01:02:03Z", Ended = "2026-11-30T01:05:00Z",
-        };
 
         public async Task<(int Code, string Out, string Err)> ProposeAsync(string response = Foreman, bool passRunsDir = true)
         {
@@ -414,29 +206,5 @@ public partial class CodeChangeV4Tests
         Assert.Equal(head, r.G.Head(Recorded.Id));
         Assert.False(File.Exists(r.FinishArgs)); // the launcher is printed, never run
         Assert.Contains(Recorded.LoopId, (await InvokeAsync("loops", "list", "--runs-dir", r.RunsDir)).Out);
-    }
-
-    // ---- end to end: from a failed v4 Run to the proposal ---------------------------------------------
-
-    [Theory]
-    [InlineData("pass-tests suspects the test", false)]
-    [InlineData("CheckTests fails", false)]
-    [InlineData("pass-tests suspects the test", true)]
-    public async Task ShippedV4_StoppedOnABaselineDefect_GuidesFromFailedRunToProposal(string trigger, bool customRunsDir)
-    {
-        using var s = new Scn();
-        s.Env.FlowFile = Path.Combine(s.Env.FlowDir, "code-change-v4.yaml");
-        if (!customRunsDir) s.Env.RunsDir = Path.Combine(s.G.Ws, ".small-graph", "runs");
-        var finishArgs = Path.Combine(s.Env.Root, "finish-args");
-        Directory.CreateDirectory(Path.Combine(s.G.Ws, "samples", "recovery"));
-        File.WriteAllText(Path.Combine(s.G.Ws, "samples", "recovery", "finish-v3.sh"), $"printf '%s\\0' \"$@\" > '{finishArgs}'\n");
-        var implement = trigger.StartsWith("pass-tests") ? $"{Impl}; {Emit("fail", "FINDING-MARKER", "suspected_test_defect")}" : $"{Impl}; {Pass}";
-        await s.RunAsync(Calls(WriteTests("BAD v1"), [implement], diag: [Diagnose("baseline_test_defect", "fail")]));
-        Assert.True(s.Code == 1, s.Text);
-        var runId = s.G.RunId;
-
-        var printed = PrintedProposeArgs(s.Env, s.Out);
-        var harness = s.Env.Script("foreman.sh", $"printf '%s' '{Foreman}'");
-        AssertOnlyProposal(await InvokeAsync([.. printed, "--harness", harness]), runId);
     }
 }

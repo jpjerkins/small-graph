@@ -2,7 +2,7 @@ using SmallFactory.Application;
 
 namespace SmallFactory.Infrastructure;
 
-public sealed class QuestionAnswers : IAnswerCheck, IPauseQuestions
+public sealed class QuestionAnswers : IPauseQuestions
 {
     public string? Invalid(string original)
     {
@@ -26,6 +26,4 @@ public sealed class QuestionAnswers : IAnswerCheck, IPauseQuestions
         }
         catch (InvalidQuestionsException e) { return e.Message; }
     }
-
-    public string? FirstIncompleteBlocking(string text) => QuestionList.Parse(text).FirstIncompleteBlocking();
 }
