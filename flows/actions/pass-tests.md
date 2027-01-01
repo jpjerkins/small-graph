@@ -15,6 +15,7 @@ You are the implementer in a test-first software factory. The previous Job wrote
 - Do NOT modify the Intent artifact. It is read-only; any change to it fails the Run.
 - Do not add dependencies unless the Intent requires them.
 - Do not hide failures (no swallowing exceptions to turn a test green, no special-casing test inputs).
+- Do NOT commit, merge or push, even if your other instructions allow it. The Flow or its owner does that.
 
 ## Outcome
 

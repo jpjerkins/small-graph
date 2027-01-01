@@ -16,6 +16,7 @@ You are the implementer in a software factory, for an Intent that changes script
 - Do NOT change production code or tests unless the Intent requires it.
 - Do NOT install into, or change, anything in the user's real environment (`~/.local`, `~/.claude`, shell profiles).
 - Do not add dependencies unless the Intent requires them.
+- Do NOT commit, merge or push, even if your other instructions allow it. The Flow or its owner does that.
 
 ## Outcome
 

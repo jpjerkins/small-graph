@@ -33,7 +33,11 @@ internal static class CheckTests
         try
         {
             if (reports.Length == 1)
-                rate = double.Parse(XDocument.Load(parsing.FullName).Root?.Attribute("line-rate")?.Value ?? "", CultureInfo.InvariantCulture);
+            {
+                var root = XDocument.Load(parsing.FullName).Root;
+                if (root?.Attribute("lines-valid")?.Value == "0") return new("coverage-unknown", "no coverable lines in the coverage report", details);
+                rate = double.Parse(root?.Attribute("line-rate")?.Value ?? "", CultureInfo.InvariantCulture);
+            }
             else
             {
                 var covered = new Dictionary<(string?, string?, string?), bool>();

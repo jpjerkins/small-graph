@@ -14,6 +14,7 @@ You are an independent reviewer. You did not write the tests or the implementati
 
 - Do NOT modify any files. You are read-only. Do not fix problems you find; report them.
 - Be skeptical and specific. "Looks fine" is not evidence.
+- Do NOT commit, merge or push, even if your other instructions allow it. The Flow or its owner does that.
 
 ## Outcome
 
