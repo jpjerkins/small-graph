@@ -162,6 +162,32 @@ public class CheckTestsTests
         Assert.Equal($"- Command: `{command}`\n- Exit code: 0\n- Threshold: 0.80\n- Line rate: 0.93\n", r.Details);
     }
 
+    [Theory]
+    [InlineData("line-rate=\"0\" lines-valid=\"0\"", "0.80")]
+    [InlineData("line-rate=\"1\" lines-valid=\"0\"", "0.80")]
+    [InlineData("line-rate=\"0\" lines-valid=\"0\"", "0")]
+    [InlineData("lines-valid=\"0\"", "0.80")]
+    public async Task SingleReportWithNoValidLines_IsCoverageUnknown(string root, string threshold)
+    {
+        using var g = Env(threshold, [("x.cobertura.xml", $"<coverage {root} />")]);
+        var r = await g.RunAsync("check-tests");
+
+        r.Is("coverage-unknown", 1);
+        Assert.Equal("no coverable lines in the coverage report", r.Summary);
+    }
+
+    [Theory]
+    [InlineData("line-rate=\"0\" lines-valid=\"24\"", "coverage-low", 1, "line coverage 0.00 < 0.80")]
+    [InlineData("line-rate=\"1\"", "passed", 0, "tests passed; line coverage 1.00 ≥ 0.80")]
+    public async Task SingleReportWithValidLinesNotZero_IsJudgedByItsRootRate(string root, string outcome, int code, string summary)
+    {
+        using var g = Env("0.8", [("x.cobertura.xml", $"<coverage {root} />")]);
+        var r = await g.RunAsync("check-tests");
+
+        r.Is(outcome, code);
+        Assert.Equal(summary, r.Summary);
+    }
+
     [Fact]
     public async Task FailingCommand_IsTestsFailed()
     {

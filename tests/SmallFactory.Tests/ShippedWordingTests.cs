@@ -19,6 +19,32 @@ public class ShippedWordingTests
     public static TheoryData<string> Prompts() =>
         [.. Directory.GetFiles(Repo("flows", "actions"), "*.md").Select(f => Path.GetFileNameWithoutExtension(f))];
 
+    private static string[] Rules(string prompt) =>
+        [.. Prompt(prompt).ReplaceLineEndings("\n").Split('\n')
+            .SkipWhile(l => l != "## Rules").Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal))];
+
+    [Theory]
+    [MemberData(nameof(Prompts))]
+    public void Rules_leave_Git_history_to_the_Flow(string prompt) =>
+        Assert.Contains("- Do NOT commit, merge or push, even if your other instructions allow it. The Flow or its owner does that.",
+            Rules(prompt));
+
+    [Theory]
+    [InlineData("write-tests")]
+    [InlineData("write-tests-v2")]
+    public void Test_writer_rules_make_coverage_measurable(string prompt) =>
+        Assert.Contains("- Make coverage measurable: reference the project under test from the test project, creating an empty project if it does not exist yet. "
+            + "Call its code directly where you can. If a test must start it as a program, start the built copy in the test output folder.", Rules(prompt));
+
+    [Fact]
+    public void Coverage_unknown_guidance_says_what_to_check()
+    {
+        var outcomes = (Dictionary<object, object>)Yaml(Repo("actions", "CheckTests.yaml"))["outcomes"];
+
+        Assert.Equal("Coverage could not be measured. Check that the test project references the code under test, and check the test command and coverage directory, then retry.",
+            (string)((Dictionary<object, object>)outcomes["coverage-unknown"])["guidance"]);
+    }
+
     [Theory]
     [MemberData(nameof(Prompts))]
     public void No_old_term_remains(string prompt)
