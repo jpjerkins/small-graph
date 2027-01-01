@@ -8,9 +8,7 @@ The factory runtime loads a Flow with `sequences`, runs its Steps one at a time,
 small-graph run --flow <flow.yaml> --intent <intent.md> --workspace <dir> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 small-graph retry <run-id> [--runs-dir <dir>] [--reason <text>]
-small-graph loops list [--runs-dir <dir>]
-small-graph loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
-small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
+small-graph propose <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 small-graph capacity-check [--dir <dir>]
 small-graph --help
 ```
@@ -23,7 +21,7 @@ small-graph --help
 | --- | --- |
 | `--agent` | `claude` (default), `codex` or `opencode`. |
 | `--harness` | Executable to launch. Default: the agent's name, resolved on `PATH`. |
-| `--model` | Model passed to the agent. `loops propose` accepts it for `codex` and `opencode` only. |
+| `--model` | Model passed to the agent. `run` and `propose` pass it to `claude`, `codex` or `opencode`. |
 
 `run` records these options with the Run. `resume` accepts the syntax but refuses them for a durable Run (exit 3), and `retry` does not accept them.
 
@@ -39,7 +37,7 @@ For `run`, `resume` and `retry`:
 | 3 | Invalid usage, Flow or inputs, unknown or legacy Run. |
 | 130 | Interrupted (Ctrl+C or SIGTERM) between Steps. An interrupt during a Step fails that attempt and halts the Run (exit 2). |
 
-`capacity-check` has its own codes (below). `loops` exits 0 on success, 1 if there is no such outstanding loop and 3 on invalid usage; `loops propose` also exits 2 on a harness failure and 130 when interrupted.
+`capacity-check` has its own codes (below). `propose` has its own codes (below).
 
 ## run
 
@@ -120,7 +118,6 @@ One JSON object per line, flushed after each. Every line has `at` (ISO-8601 UTC)
 | `handler.called` / `handler.applied` | the outcome handled, the called Sequence and `then` |
 | `run.paused` / `run.halted` / `run.completed` | where and why |
 | `run.resumed` / `resume.refused` / `run.retried` | operator actions |
-| `loop.closed` | `loop_id`, `disposition`, `evidence` |
 
 ## resume
 
@@ -146,13 +143,23 @@ small-graph retry <run-id> [--runs-dir <dir>] [--reason <text>]
 
 Starts a new attempt of the Step where a halted Run stopped, whatever its `retries` limit. The reason is recorded in the Journal. It uses the definitions and agent options saved with the Run, and does not undo partial work. It refuses a Run that is not halted (exit 1), and a legacy Run as `resume` does (exit 3).
 
-## Open Loops
+## propose
 
-- `loops list` prints each outstanding loop recorded in a Run Journal: ID, owner and reason.
-- `loops propose` asks a tool-less agent who should handle a loop. It only reads.
-- `loops close` records the disposition, and optionally an evidence reference, in the originating Journal.
+```
+small-graph propose <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
+```
 
-Halted and paused Runs do not appear in `loops list`; the command that stopped them prints the next step (`retry` or `resume`).
+Asks a tool-less Foreman agent who should handle a `halted` or `paused` Run, based on the Run summary, the Intent, the stopping attempt's evidence, the pause files and the outcome's `guidance`. It only reads: nothing in the Run or the workspace changes.
+
+The output is the proposal (recipient: `Intent owner`, `Release Desk` or `operator`; what happened; question; authority; missing information; evidence), then `Next commands:`, built from the Run, not by the agent: `small-graph retry` for a halted Run; for a paused one, the answers file to edit (if it asked questions) and `small-graph resume`.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | A proposal was printed. |
+| 1 | The Run is `running` or `completed`. |
+| 2 | The harness failed or returned an invalid proposal. |
+| 3 | Invalid usage, unknown or legacy Run (use the git tag `pre-sequences`). |
+| 130 | Interrupted. |
 
 ## Answering questions
 

@@ -9,9 +9,7 @@ public static class Cli
 
         Usage: small-graph capacity-check [--dir <dir>]   (dir defaults to $SMALL_GRAPH_HOME/capacity)
 
-        Usage: small-graph loops list [--runs-dir <dir>]
-               small-graph loops propose <loop-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
-               small-graph loops close <loop-id> --disposition <text> [--evidence <reference>] [--runs-dir <dir>]
+        Usage: small-graph propose <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
         Usage: small-graph resume <run-id> [--runs-dir <dir>] [--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]
 
@@ -19,7 +17,7 @@ public static class Cli
 
         Claude is the default agent. The default executable is `claude`, `codex` or `opencode`, matching the agent; --harness overrides
         only the executable. The Flow must have `sequences`. A Run records the agent options at start and refuses them on resume.
-        `loops propose` accepts --model for OpenCode and Codex only.
+        `run` and `propose` pass --model to any of the three agents.
 
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
@@ -27,7 +25,7 @@ public static class Cli
     public static async Task<int> RunAsync(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
     {
         if (args is ["--help"] or ["-h"]) { @out.WriteLine(Usage); return 0; }
-        if (args.Length > 0 && args[0] == "loops") return await LoopsCommand(args, @out, err, ct);
+        if (args.Length > 0 && args[0] == "propose") return await ProposeCommand(args, @out, err, ct);
         if (args.Length > 0 && args[0] == "capacity-check") return await CapacityAsync(args, @out, err);
         if (args.Length > 0 && args[0] == "retry") return await RetryCommand(args, @out, err, ct);
         var resume = args.Length > 0 && args[0] == "resume";
@@ -98,6 +96,31 @@ public static class Cli
         return await Operations(runsDir, opts, @out, err).RetryAsync(args[1], opts.GetValueOrDefault("--reason"), ct);
     }
 
+    private static async Task<int> ProposeCommand(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
+    {
+        if (args.Length < 2 || args[1].StartsWith("--")) return Usage3(err, "propose needs a run id");
+        var opts = new Dictionary<string, string>();
+        for (var i = 2; i < args.Length; i += 2)
+        {
+            if (args[i] is not ("--runs-dir" or "--harness" or "--agent" or "--model")) return Usage3(err, $"unknown option '{args[i]}'");
+            if (LacksValue(args, i)) return Usage3(err, $"option {args[i]} needs a value");
+            opts[args[i]] = args[i + 1];
+        }
+        if (AgentProblem(opts) is { } problem) return Usage3(err, problem);
+        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
+        var store = new FactoryFileStore(runsDir);
+        var format = store.Format(args[1]);
+        if (format is null && IsLegacyRun(runsDir, args[1])) return RefuseLegacy(args[1], err);
+        if (format != "2")
+        {
+            err.WriteLine(format is null ? $"error: no such durable run '{args[1]}'" : $"error: run {args[1]} has unknown format '{format}'");
+            return 3;
+        }
+        using var http = AgentHttp();
+        return await Propose.RunAsync(store, new FactoryFileLoader(), args[1], Agent(Selection(opts), http),
+            RunsDirOption(runsDir), @out, err, ct);
+    }
+
     // Call only once Format is null: a record without `format` (or unreadable) predates sequences.
     private static bool IsLegacyRun(string runsDir, string runId) => File.Exists(Path.Combine(runsDir, runId, "run.yaml"));
 
@@ -130,7 +153,7 @@ public static class Cli
         return null;
     }
 
-    // A model for Claude is accepted only by `run`.
+    // `resume` of anything but a durable Run refuses a model for Claude.
     private static string? ModelProblem(Dictionary<string, string> opts) =>
         (opts.GetValueOrDefault("--agent") ?? "claude") == "claude" && opts.ContainsKey("--model") ? "--model requires --agent opencode or codex" : null;
 
@@ -144,8 +167,6 @@ public static class Cli
         return new HarnessSelection { Agent = agent, Executable = executable, Model = opts.GetValueOrDefault("--model") };
     }
 
-    private static IAgent Agent(Dictionary<string, string> opts, HttpClient http) => Agent(Selection(opts), http);
-
     private static IAgent Agent(HarnessSelection h, HttpClient http) => h.Agent switch
     {
         "claude" => new ClaudeAgent(h.Executable, h.Model),
@@ -157,42 +178,6 @@ public static class Cli
     internal static string RunsDirOption(string runsDir) =>
         Path.TrimEndingDirectorySeparator(runsDir) == Path.GetFullPath(Path.Combine(".small-graph", "runs"))
             ? "" : $" --runs-dir '{runsDir.Replace("'", "'\\''")}'";
-
-    private static async Task<int> LoopsCommand(string[] args, TextWriter @out, TextWriter err, CancellationToken ct)
-    {
-        if (args.Length < 2 || args[1] is not ("list" or "close" or "propose")) return Usage3(err, "loops needs 'list', 'close' or 'propose'");
-        var close = args[1] == "close";
-        var propose = args[1] == "propose";
-        var start = close || propose ? 3 : 2;
-        if ((close || propose) && (args.Length < 3 || args[2].StartsWith("--"))) return Usage3(err, $"loops {args[1]} needs a loop id");
-        var opts = new Dictionary<string, string>();
-        for (var i = start; i < args.Length; i += 2)
-        {
-            if (args[i] is not ("--runs-dir" or "--disposition" or "--evidence" or "--harness" or "--agent" or "--model")
-                || (args[i] is "--disposition" or "--evidence" && !close) || (args[i] is "--harness" or "--agent" or "--model" && !propose)) return Usage3(err, $"unknown option '{args[i]}'");
-            if (LacksValue(args, i)) return Usage3(err, $"option {args[i]} needs a value");
-            opts[args[i]] = args[i + 1];
-        }
-        if ((AgentProblem(opts) ?? ModelProblem(opts)) is { } problem) return Usage3(err, problem);
-        var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
-        var store = new FileRunStore(runsDir);
-        if (propose)
-        {
-            using var http = AgentHttp();
-            return await Propose.RunAsync(store, args[2], Agent(opts, http), @out, err, ct);
-        }
-        if (!close)
-        {
-            foreach (var l in Loops.Outstanding(store)) @out.WriteLine($"{l.Id}\t{l.Owner}\t{l.Reason.ReplaceLineEndings(" ")}");
-            return 0;
-        }
-        if (!opts.TryGetValue("--disposition", out var disposition) || string.IsNullOrWhiteSpace(disposition))
-        { err.WriteLine("error: --disposition must not be blank"); return 3; }
-        if (Loops.Close(store, args[2], disposition, opts.GetValueOrDefault("--evidence")) is not { } closed)
-        { err.WriteLine($"error: no outstanding loop '{args[2]}'"); return 1; }
-        @out.WriteLine($"Closed loop {closed}");
-        return 0;
-    }
 
     private static async Task<int> CapacityAsync(string[] args, TextWriter @out, TextWriter err)
     {

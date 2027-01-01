@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace SmallFactory;
 
-/// <summary>`loops propose`: assembles an Open Loop's evidence and asks a tool-less Foreman who should handle it. Read-only.</summary>
+/// <summary>`propose`: asks a tool-less Foreman who should handle a halted or paused Run, then prints the next commands. Read-only.</summary>
 public static class Propose
 {
     private static readonly string[] Roster = ["Intent owner", "Release Desk", "operator"];
@@ -12,17 +12,18 @@ public static class Propose
 
     private const int MaxFile = 8000;
 
-    public static async Task<int> RunAsync(IRunStore store, string loopId, IAgent agent, TextWriter @out, TextWriter err, CancellationToken ct)
+    public static async Task<int> RunAsync(IFactoryRunStore store, IFactoryLoader loader, string runId, IAgent agent,
+        string runsDirOption, TextWriter @out, TextWriter err, CancellationToken ct)
     {
-        var loop = Loops.Outstanding(store).FirstOrDefault(l => l.Id == loopId);
-        if (loop is null) { err.WriteLine($"error: no outstanding loop '{loopId}'"); return 1; }
+        var run = store.Load(runId);
+        if (run.Status is not ("halted" or "paused")) return Error(err, $"error: cannot propose for {runId}: the Run is {run.Status}", 1);
 
-        var runDir = store.RunDir(loop.RunId);
-        var prompt = BuildPrompt(store, loop);
+        var runDir = store.RunDir(runId);
+        var prompt = BuildPrompt(loader, run, runId, runDir);
 
         var reply = await agent.AskAsync(new AgentRequest(prompt, Schema, new NoTools(), TimeSpan.FromMinutes(5)), ct);
         return reply.Result.Match(
-            answered => Report(loop, answered.Output, @out, err),
+            answered => Report(run, runId, runDir, runsDirOption, answered.Output, @out, err),
             notStarted => Error(err, $"error: harness not found or not executable: {notStarted.Executable} ({notStarted.Error})"),
             _ => Error(err, "error: interrupted", 130),
             _ => Error(err, "error: harness timed out after 5 min"),
@@ -32,18 +33,16 @@ public static class Propose
             _ => Error(err, "error: harness response has no structured_output; rerun the command"));
     }
 
-    public static Task<int> RunAsync(IFactoryRunStore store, IFactoryLoader loader, string runId, IAgent agent,
-        string runsDirOption, TextWriter @out, TextWriter err, CancellationToken ct) => throw new NotImplementedException();
-
     private static int Error(TextWriter err, string line, int code = 2)
     {
         err.WriteLine(line);
         return code;
     }
 
-    private static int Report(OpenLoop loop, JsonElement so, TextWriter @out, TextWriter err)
+    private static int Report(FactoryRun run, string runId, string runDir, string runsDirOption, JsonElement so, TextWriter @out, TextWriter err)
     {
-        string? Field(string k) => so.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()!.Trim() : null;
+        string? Field(string k) => so.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
+            ? v.GetString()!.Trim().ReplaceLineEndings("\n") : null;
 
         var recipient = Field("recipient");
         if (recipient is null || !Roster.Contains(recipient))
@@ -55,66 +54,118 @@ public static class Propose
             : [];
         if (refs.Count == 0) { err.WriteLine("error: proposal cites no evidence references; rerun the command"); return 2; }
 
-        var sb = new StringBuilder();
-        sb.AppendLine($"Proposal for {loop.Id} (Run {loop.RunId})");
-        sb.AppendLine($"Recipient: {recipient}");
-        sb.AppendLine($"What happened: {Field("what_happened")}");
-        sb.AppendLine($"Question / next action: {Field("question")}");
-        sb.AppendLine($"Authority: {Field("authority")}");
-        if (Field("missing") is { } missing) sb.AppendLine($"Missing information: {missing}");
-        sb.AppendLine("Evidence:");
-        foreach (var x in refs) sb.AppendLine($"  - {x}");
-        @out.Write(sb.ToString());
+        List<string> lines = [""];
+        void Blank() { if (lines[^1].Length > 0) lines.Add(""); }
+        void Add(string label, string value)
+        {
+            var multiline = value.Contains('\n');
+            if (multiline) Blank();
+            lines.Add($"{label}: {value}");
+            if (multiline) Blank();
+        }
+
+        lines.Add($"Proposal for {runId}");
+        Add("Recipient", recipient);
+        Add("What happened", Field("what_happened")!);
+        Add("Question / next action", Field("question")!);
+        Add("Authority", Field("authority")!);
+        if (Field("missing") is { } missing) Add("Missing information", missing);
+        Blank();
+        lines.Add("Evidence:");
+        lines.AddRange(refs.Select(x => $"  - {x}"));
+        Blank();
+        lines.Add("Next commands:");
+        if (run.Status == "paused" && run.Frames[^1].Pause?.Answers is { } answers) lines.Add($"  Edit answers: {Path.Combine(runDir, answers)}");
+        lines.Add($"  small-graph {(run.Status == "paused" ? "resume" : "retry")} {runId}{runsDirOption}");
+        Blank();
+        foreach (var line in lines) @out.WriteLine(line);
         return 0;
     }
 
-    private static string BuildPrompt(IRunStore store, OpenLoop loop)
+    private static string BuildPrompt(IFactoryLoader loader, FactoryRun run, string runId, string runDir)
     {
-        var runDir = store.RunDir(loop.RunId);
-        string opening = "", job = "";
-        foreach (var line in store.JournalLines(loop.RunId))
+        var frame = run.Frames[^1];
+        FactoryStep? step = null;
+        try
         {
-            try
-            {
-                using var d = JsonDocument.Parse(line);
-                var e = d.RootElement;
-                if (e.ValueKind == JsonValueKind.Object && e.TryGetProperty("loop_id", out var id) && id.GetString() == loop.Id && !(e.TryGetProperty("event", out var ev) && ev.GetString() == "loop.closed"))
-                {
-                    opening = line;
-                    job = e.TryGetProperty("loop_job", out var j) ? j.GetString() ?? "" : "";
-                    break;
-                }
-            }
-            catch (JsonException) { /* skip damaged Journal lines, as Loops does */ }
+            var flow = loader.Load(Path.Combine(runDir, "definitions", run.Flow));
+            if (flow.Sequences.TryGetValue(frame.Sequence, out var nodes)) step = nodes.ElementAtOrDefault(frame.Step) as FactoryStep;
         }
+        catch (InvalidFlowException) { /* the proposal goes on without guidance */ }
+
+        // The evidence folder names the Action even when the pinned Flow cannot be loaded.
+        var prefix = $"{(frame.Call == 0 ? "" : $"call-{frame.Call}-")}{frame.Step + 1}-";
+        var jobs = Path.Combine(runDir, "jobs");
+        var action = step?.Action.Name ?? (Directory.Exists(jobs)
+            ? Directory.GetDirectories(jobs, prefix + "*").Select(d => Path.GetFileName(d)[prefix.Length..]).FirstOrDefault()
+            : null);
 
         var sb = new StringBuilder($"""
-            You are the Foreman of a software factory. An Open Loop needs a human recipient. Recommend who should handle it. You have no tools; everything you may use is below.
+            You are the Foreman of a software factory. A Run has stopped and needs a human. Recommend who should handle it. You have no tools; everything you may use is below.
 
             Roster (choose exactly one recipient):
             - Intent owner: decides requirements and compatibility.
             - Release Desk: authorizes or holds delivery of a specific candidate to a protected branch.
             - operator: gathers evidence, or identifies the right owner, when the case cannot support a more specific recommendation. If you choose operator, state in `missing` what information is absent.
 
-            Answer with the structured output: recipient, what_happened, question (the exact question or next action), authority (why the recipient has it), evidence (references such as jobs/<job>/result.md that support the case), and missing when applicable.
+            Answer with the structured output: recipient, what_happened, question (the exact question or next action), authority (why the recipient has it), evidence (Run-relative paths, taken from the section headings below, that support the case), and missing when applicable.
             Do not invent evidence. A bare exit code with no failed command or output supports only the operator.
+            Do not suggest the retired commands `approve` or `loops close`; the commands to run next are printed for the human separately.
+            If the Intent itself must change, say in `question` that a new `small-graph run` with a revised Intent is needed.
 
-            ## Loop
-            - Loop ID: {loop.Id}
-            - Run ID: {Path.GetFileName(runDir)}
-            - Opening Journal entry: {opening}
+            ## Run
+            - Run ID: {runId}
+            - status: {run.Status}
+            - flow: {run.Flow}
+            - workspace: {run.Workspace}
+            {(run.CurrentFolder is null ? "" : $"- currentFolder: {run.CurrentFolder}")}
+            - sequence: {frame.Sequence}
+            - step: {frame.Step + 1}
+            - action: {action}
+            - attempt: {frame.Attempt}
+            {(run.Status == "paused" ? $"- pause round: {frame.Round}" : "")}
 
             """);
-        void Section(string title, string path)
+
+        string? Section(string title, string relative)
         {
-            if (!store.FileExists(path)) return;
-            var t = store.ReadFile(path);
-            sb.Append($"\n## {title} ({Path.GetRelativePath(runDir, path)})\n{(t.Length <= MaxFile ? t : t[..MaxFile] + "\n[truncated]")}\n");
+            var path = Path.Combine(runDir, relative);
+            if (!File.Exists(path)) return null;
+            var text = File.ReadAllText(path);
+            sb.Append($"\n## {title} ({relative})\n{(text.Length <= MaxFile ? text : text[..MaxFile] + "\n[truncated]")}\n");
+            return text;
         }
-        Section("Originating Run's Intent", store.IntentCopy(loop.RunId));
-        if (job.Length > 0 && !job.Contains("..") && !Path.IsPathRooted(job))
-            foreach (var f in new[] { "result.md", "command-output.txt", "stderr.txt" })
-                Section($"Triggering Job {job}: {f}", Path.Combine(store.JobsDir(loop.RunId), job, f));
+
+        Section("Intent", "intent.md");
+        string? report = null;
+        if (action is not null && frame.Attempt is { } attempt)
+        {
+            var folder = $"jobs/{prefix}{action}/attempt-{attempt}";
+            report = Section("Report", $"{folder}/report.json");
+            if (report is null) Section("Unreported attempt", $"{folder}/unreported.json");
+            foreach (var file in new[] { "past-reports.json", "output.txt", "stderr.txt", "harness-output.json" })
+                Section("Attempt evidence", $"{folder}/{file}");
+        }
+        if (run.Status == "paused" && frame.Pause is { } pause)
+        {
+            Section("Pause handoff", pause.Handoff);
+            if (pause.Answers is not null) Section("Questions and answers", pause.Answers);
+        }
+        var outcome = run.Status == "paused" ? frame.Pause?.Outcome : OutcomeOf(report);
+        if (step?.Action.Outcomes.FirstOrDefault(o => o.Name == outcome)?.Guidance is { } guidance && !string.IsNullOrWhiteSpace(guidance))
+            sb.Append($"\n## Declared guidance for outcome {outcome}\n{guidance}\n");
         return sb.ToString();
+    }
+
+    private static string? OutcomeOf(string? report)
+    {
+        if (report is null) return null;
+        try
+        {
+            using var json = JsonDocument.Parse(report);
+            return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("outcome", out var o)
+                && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
+        }
+        catch (JsonException) { return null; }
     }
 }
