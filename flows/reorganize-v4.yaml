@@ -1,34 +1,29 @@
-name: reorganize-v4
-policy: reorganize-v4.policy.json
 # Behaviour-preserving restructure that may also move and mechanically adapt tests
 # (namespaces, usings, file/project moves, call sites of a changed signature).
 # CheckTestInventory is the gate: no test may disappear and no assert may be lost.
-steps:
-  - action: MoveToWorktree
-  - action: /reorganize
-    id: reorganize
-  - action: CheckTests
-    id: check-tests
-    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
-    coverage_dir: .small-graph-coverage
-    min_line_rate: 0.80
-    route_on: [fail]
-  - action: CheckTestInventory
-    id: check-inventory
-    command: dotnet test --list-tests
-    route_on: [fail]
-  - action: /verify-v2
-    id: verify
-    route_on: [fail]
-  - action: Commit
-  - action: AwaitApproval
-    only_after_recovery: true
-  - action: MergeToMain
-  - action: Push
-  - action: CleanUpWorktree
-recovery:
-  retry-reorganize:
-    max_attempts: 1
-    steps:
-      - action: /reorganize
-    return_to: check-tests
+sequences:
+  main:
+    - MoveToWorktree
+    - Reorganize
+    - CheckTests:
+        on:
+          tests-failed: { call: reorganize, then: retry }
+    - CheckTestInventory:
+        on:
+          inventory-shrank: { call: reorganize-and-check, then: retry }
+          asserts-decreased: { call: reorganize-and-check, then: retry }
+    - Verify:
+        on:
+          implementation-defect: { call: reorganize-and-check, then: retry }
+    - Commit
+    - ApproveIfRecovered
+    - MergeToMain
+    - Push
+    - CleanUpWorktree
+
+  reorganize:
+    - Reorganize
+
+  reorganize-and-check:
+    - Reorganize
+    - CheckTests

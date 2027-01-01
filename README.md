@@ -42,7 +42,7 @@ ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
 
 The workspace is the project the factory changes. Before a Run:
 
-- **.NET only.** The shipped Flow's `CheckTests` runs `dotnet test --collect:"XPlat Code Coverage"` and requires 80% line coverage, so the workspace needs a .NET solution whose test project references `coverlet.collector`. For another stack, copy `flows/code-change-v1.yaml` and change `command` and `coverage_dir` (see [docs/cli.md](docs/cli.md#flow-schema)).
+- **.NET only.** The shipped Flow's `CheckTests` runs `dotnet test --collect:"XPlat Code Coverage"` and requires 80% line coverage, so the workspace needs a .NET solution whose test project references `coverlet.collector`. For another stack, copy `flows/code-change-v1.yaml` and give its `CheckTests` Step its own `command` and `coverage-dir`, e.g. `- CheckTests: { with: { command: "...", coverage-dir: "..." } }` (see [docs/cli.md](docs/cli.md#flows-with-sequences-durable-runs)).
 - **Commit or stash your own changes.** A clean tree makes changes from Flows that edit the checkout directly easier to review and revert. `code-change-v4` starts its worktree from the committed default branch, so commit any inputs its Jobs need before starting the Run.
 - **Gitignore the Run records.** Add `.small-graph/` to the workspace's `.gitignore`, or keep Run records elsewhere with `--runs-dir`.
 

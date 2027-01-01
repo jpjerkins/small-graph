@@ -290,9 +290,7 @@ public class AwaitApprovalTests
     [Fact]
     public void CodeChangeV3_HasNoApprovalGate()
     {
-        var d = new DirectoryInfo(AppContext.BaseDirectory);
-        while (d != null && !File.Exists(Path.Combine(d.FullName, "flows", "code-change-v3.yaml"))) d = d.Parent;
-        var v3 = FlowLoader.Load(Path.Combine(d!.FullName, "flows", "code-change-v3.yaml"));
+        var v3 = FlowLoader.Load(Path.Combine(CodeChangeV4Tests.Legacy, "code-change-v3.yaml"));
         Assert.DoesNotContain(v3.Steps, s => s.Action == "AwaitApproval");
     }
 }

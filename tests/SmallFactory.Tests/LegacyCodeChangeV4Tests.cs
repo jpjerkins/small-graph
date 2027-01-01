@@ -31,7 +31,8 @@ public partial class CodeChangeV4Tests
     {
         var dir = Path.Combine(AppContext.BaseDirectory, "legacy-v4");
         Directory.CreateDirectory(Path.Combine(dir, "actions"));
-        foreach (var f in Directory.GetFiles(Path.Combine(RepoRoot(), "tests", "SmallFactory.Tests", "Fixtures", "legacy-v4")))
+        // legacy-v1-v3: snapshots of the shipped steps: Flows, kept until slice 3.6g
+        foreach (var f in new[] { "legacy-v4", "legacy-v1-v3" }.SelectMany(d => Directory.GetFiles(Path.Combine(RepoRoot(), "tests", "SmallFactory.Tests", "Fixtures", d))))
             File.Copy(f, Path.Combine(dir, Path.GetFileName(f)), overwrite: true);
         foreach (var f in Directory.GetFiles(Path.Combine(Shipped, "actions")))
             File.Copy(f, Path.Combine(dir, "actions", Path.GetFileName(f)), overwrite: true);
@@ -68,7 +69,7 @@ public partial class CodeChangeV4Tests
         foreach (var n in new[] { "write-tests", "pass-tests", "verify" })
             Assert.True(File.Exists(Path.Combine(Shipped, "actions", n + ".md")), n);
         Assert.Equal(["MoveToWorktree", "/write-tests", "/pass-tests", "CheckTests", "/verify", "Commit", "MergeToMain", "Push", "CleanUpWorktree"],
-            FlowLoader.Load(Path.Combine(Shipped, "code-change-v3.yaml")).Steps.Select(s => s.Action));
+            FlowLoader.Load(Path.Combine(Legacy, "code-change-v3.yaml")).Steps.Select(s => s.Action));
     }
 
     private static string Prompt(string n) => File.ReadAllText(Path.Combine(Shipped, "actions", n + ".md"));

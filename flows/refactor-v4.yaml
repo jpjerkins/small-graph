@@ -1,35 +1,31 @@
-name: refactor-v4
-policy: refactor-v4.policy.json
 # Behaviour-preserving change: no test-writing Job. The existing suite is the guard;
-# /refactor proves the Intent's structural requirements by measurement.
+# Refactor proves the Intent's structural requirements by measurement.
 # CheckTestInventory (frozen) enforces it: no existing test file may change.
-steps:
-  - action: MoveToWorktree
-  - action: /refactor
-    id: refactor
-  - action: CheckTests
-    id: check-tests
-    command: dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage
-    coverage_dir: .small-graph-coverage
-    min_line_rate: 0.80
-    route_on: [fail]
-  - action: CheckTestInventory
-    id: check-inventory
-    command: dotnet test --list-tests
-    frozen: true
-    route_on: [fail]
-  - action: /verify-v2
-    id: verify
-    route_on: [fail]
-  - action: Commit
-  - action: AwaitApproval
-    only_after_recovery: true
-  - action: MergeToMain
-  - action: Push
-  - action: CleanUpWorktree
-recovery:
-  retry-refactor:
-    max_attempts: 1
-    steps:
-      - action: /refactor
-    return_to: check-tests
+sequences:
+  main:
+    - MoveToWorktree
+    - Refactor
+    - CheckTests:
+        on:
+          tests-failed: { call: refactor, then: retry }
+    - CheckTestInventory:
+        with: { frozen: "true" }
+        on:
+          tests-modified: { call: refactor-and-check, then: retry }
+          inventory-shrank: { call: refactor-and-check, then: retry }
+          asserts-decreased: { call: refactor-and-check, then: retry }
+    - Verify:
+        on:
+          implementation-defect: { call: refactor-and-check, then: retry }
+    - Commit
+    - ApproveIfRecovered
+    - MergeToMain
+    - Push
+    - CleanUpWorktree
+
+  refactor:
+    - Refactor
+
+  refactor-and-check:
+    - Refactor
+    - CheckTests

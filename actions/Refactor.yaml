@@ -1,0 +1,4 @@
+prompt: flows/actions/refactor.md
+outcomes:
+  pass: { result: success, state: complete }
+  fail: { result: fail, state: complete }

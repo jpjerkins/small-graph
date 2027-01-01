@@ -131,8 +131,21 @@ Callers treat any non-zero exit as HOLD.
 
 ## Flow schema
 
+The shipped Flows use the [`sequences` format](#flows-with-sequences-durable-runs); for example, `code-change-v1`:
+
 ```yaml
-name: code-change-v1
+sequences:
+  main:
+    - WriteTestsV1
+    - PassTestsV1
+    - CheckTests
+    - VerifyV1
+```
+
+The rest of this section describes the legacy `steps:` format.
+
+```yaml
+name: my-flow
 steps:
   - action: /write-tests
   - action: /pass-tests
@@ -154,7 +167,7 @@ steps:
 
 Rules: names starting with `/` are agentic, and their prompt is `<flow dir>/actions/<name without slash>.md`, which must exist. `CheckTests`, `CheckRed`, `CheckTestInventory`, `CheckCommand`, `Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree` and `AwaitApproval` are the only deterministic Actions. `MergeToMain` needs an earlier `MoveToWorktree` step and `CleanUpWorktree` an earlier `MergeToMain` step. Anything else is invalid. `MoveToWorktree`, `MergeToMain` and `CleanUpWorktree` may appear only once in the main steps. Step `id`s are unique across the main steps and recovery paths. When an Action is routed by more than one step (steps with `route_on`, main and recovery counted together), each of those steps needs an `id`. The `policy` file must parse as a RulesEngine workflow array, and a rule that names such an Action (`action == "X"` in its `Expression`) must also match on id (`id ==`). Steps must be non-empty. Unknown keys are validation errors (YamlDotNet rejects them; the message is surfaced on stderr, exit 3).
 
-In the v1 example, Outcome `pass` advances the Run and `fail` ends it. A Flow with recovery can route selected Outcomes to a bounded recovery path.
+In the legacy example, Outcome `pass` advances the Run and `fail` ends it. A Flow with recovery can route selected Outcomes to a bounded recovery path.
 
 ## Run directory
 
