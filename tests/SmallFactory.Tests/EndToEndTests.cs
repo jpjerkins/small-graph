@@ -20,7 +20,7 @@ public class EndToEndTests
         Directory.CreateDirectory(Path.Combine(env.FlowDir, "actions"));
         foreach (var f in Directory.GetFiles(Path.Combine(shipped, "actions")))
             File.Copy(f, Path.Combine(env.FlowDir, "actions", Path.GetFileName(f)));
-        var yaml = File.ReadAllText(Path.Combine(shipped, "code-change-v1.yaml"));
+        var yaml = File.ReadAllText(Path.Combine(CodeChangeV4Tests.Legacy, "code-change-v1.yaml"));
         env.CheckScript(0.95);
         var swapped = Regex.Replace(yaml, @"^(\s*)command:.*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", RegexOptions.Multiline);
         swapped = Regex.Replace(swapped, @"^(\s*)coverage_dir:.*$", "$1coverage_dir: cov", RegexOptions.Multiline);

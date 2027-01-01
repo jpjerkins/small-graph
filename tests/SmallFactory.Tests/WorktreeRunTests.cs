@@ -277,7 +277,7 @@ public class WorktreeFlowsTests
         return d?.FullName ?? throw new InvalidOperationException("repo root not found");
     }
 
-    private static Flow Shipped(string name) => FlowLoader.Load(Path.Combine(RepoRoot(), "flows", name));
+    private static Flow Shipped(string name) => FlowLoader.Load(Path.Combine(CodeChangeV4Tests.Legacy, name));
 
     [Fact]
     public void CodeChangeV2_EndsWithCommitThenPush() =>
@@ -303,7 +303,7 @@ public class WorktreeFlowsTests
         var shipped = Path.Combine(RepoRoot(), "flows");
         foreach (var f in Directory.GetFiles(Path.Combine(shipped, "actions")))
             File.Copy(f, Path.Combine(env.FlowDir, "actions", Path.GetFileName(f)), overwrite: true);
-        var yaml = File.ReadAllText(Path.Combine(shipped, "code-change-v3.yaml"));
+        var yaml = File.ReadAllText(Path.Combine(CodeChangeV4Tests.Legacy, "code-change-v3.yaml"));
         env.CheckScript(0.95);
         var swapped = Regex.Replace(yaml, @"^(\s*)command:.*$", $"$1command: sh {Path.Combine(env.Root, "check.sh")}", RegexOptions.Multiline);
         swapped = Regex.Replace(swapped, @"^(\s*)coverage_dir:.*$", "$1coverage_dir: cov", RegexOptions.Multiline);
