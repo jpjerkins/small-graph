@@ -12,6 +12,7 @@ You repair a defective test or fixture that the previous diagnosis identified, a
 
 - Edit only tests or fixtures that this Run added or changed. Changes to anything else (implementation, baseline tests, the Intent) are rejected and fail the Job.
 - Do NOT delete the test, skip it, or loosen its assertions beyond what the diagnosis shows was wrong.
+- Do NOT commit, merge or push, even if your other instructions allow it. The Flow or its owner does that.
 
 ## Outcome
 

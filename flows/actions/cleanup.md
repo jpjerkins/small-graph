@@ -19,6 +19,7 @@ You are the implementer in a software factory, for an Intent that deletes dead c
 - Do NOT modify the Intent artifact. It is read-only; any change to it fails the Run.
 - Do not add dependencies.
 - Stay inside the Intent's scope; leave other files alone.
+- Do NOT commit, merge or push, even if your other instructions allow it. The Flow or its owner does that.
 
 ## Outcome
 

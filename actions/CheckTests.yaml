@@ -7,5 +7,5 @@ outcomes:
   passed: { result: success, state: complete }
   tests-failed: { result: fail, state: complete, guidance: "Tests failed. Read the failures in the evidence, fix them in the Run's worktree, then retry." }
   coverage-low: { result: fail, state: complete, guidance: "Line coverage is below the minimum. Add tests in the Run's worktree, then retry." }
-  coverage-unknown: { result: fail, state: complete, guidance: "No coverage result was found. Check the test command and coverage directory, then retry." }
+  coverage-unknown: { result: fail, state: complete, guidance: "Coverage could not be measured. Check that the test project references the code under test, and check the test command and coverage directory, then retry." }
   git-failed: { result: fail, state: failed, guidance: "Git failed while checking. Inspect the evidence and repository state, fix the cause, then retry." }
