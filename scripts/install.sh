@@ -8,7 +8,8 @@ bin_dir=${BIN_DIR:-$HOME/.local/bin}
 
 dotnet publish "$root/src/SmallFactory" -c Release -o "$prefix"
 dotnet publish "$root/Providers/Git/SmallGraph.Providers.Git" -c Release -o "$prefix/providers/git"
-dotnet publish "$root/Providers/DotNet/SmallGraph.Providers.DotNet" -c Release -o "$prefix/providers/dotnet"
+# Trailing slash works around a .NET 10.0.402 CLI bug that strips `-p:` when PublishDir ends with `dotnet`.
+dotnet publish "$root/Providers/DotNet/SmallGraph.Providers.DotNet" -c Release -o "$prefix/providers/dotnet/"
 prefix=$(CDPATH= cd -- "$prefix" && pwd) # the wrapper needs an absolute path
 mkdir -p "$bin_dir"
 
