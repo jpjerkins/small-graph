@@ -176,7 +176,8 @@ public partial class CodeChangeV4Tests
         /// </summary>
         public async Task RunAsync(string verify = "pass", string writeTests = "pass", string passTests = "pass",
             string verifyShell = "", int buildFailures = 0, int testFailures = 0, string lineRate = "0.95",
-            string diagnose = "inconclusive", string repair = "pass", string repaired = "REPAIRED", string diagnoseShell = "")
+            string diagnose = "inconclusive", string repair = "pass", string repaired = "REPAIRED", string diagnoseShell = "",
+            string passShell = "", Func<Task<(int, string, string)>>? launch = null)
         {
             var bin = Log("fakebin");
             Directory.CreateDirectory(bin);
@@ -220,7 +221,7 @@ public partial class CodeChangeV4Tests
                 [ $(wc -l < '{{{Log("harness.log")}}}') -le 30 ] || exit 64
                 case "$2" in
                 "# /write-tests-v2"*) next write '{{{writeTests}}}'; mkdir -p tests; echo "GOOD $n" > tests/t.txt; emit $v ;;
-                "# /pass-tests-v2"*) next pass '{{{passTests}}}'; mkdir -p src; echo "impl $n" > src/impl.txt; emit $v ;;
+                "# /pass-tests-v2"*) {{{(passShell.Length > 0 ? passShell : ":")}}}; next pass '{{{passTests}}}'; mkdir -p src; echo "impl $n" > src/impl.txt; emit $v ;;
                 "# /verify-v2"*) {{{(verifyShell.Length > 0 ? verifyShell : ":")}}}; next verify '{{{verify}}}'; emit $v ;;
                 "# /diagnose-test-failure"*)
                     {{{(diagnoseShell.Length > 0 ? diagnoseShell : ":")}}}; next diagnose '{{{diagnose}}}'
@@ -238,7 +239,7 @@ public partial class CodeChangeV4Tests
                 esac
                 """);
             G.Env.FlowFile = V4;
-            var (code, output, err) = await G.Env.RunAsync();
+            var (code, output, err) = await (launch?.Invoke() ?? G.Env.RunAsync());
             (Code, Text) = (code, output + err);
         }
 

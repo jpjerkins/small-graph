@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
+using static SmallFactory.Tests.GitEnv;
 
 namespace SmallFactory.Tests;
 
@@ -167,5 +169,78 @@ public partial class CodeChangeV4Tests
         Assert.Equal($"{RedCommitted} {Implement} DiagnoseTestFailure".Split(' '), r.Actions);
         Assert.Equal("failed", r.Last("state"));
         AssertAliveAndUnpublished(r);
+    }
+
+    [Fact]
+    public async Task AJobLostBeforeTheGate_AndRetried_NeedsApproval()
+    {
+        using var r = new V4Run();
+        var started = r.Log("started");
+        var gate = r.Log("gate");
+
+        try
+        {
+            // the first implementation hangs until the CLI is killed; the retried one goes through
+            await r.RunAsync(
+                passShell: $"[ -e '{started}' ] || {{ : > '{started}'; i=0; while [ ! -e '{gate}' ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; exit 64; }}",
+                launch: async () =>
+                {
+                    // the real CLI in its own process, so that it can be killed; its unread output is a few lines
+                    var psi = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "small-graph"), r.G.Env.Args())
+                    { RedirectStandardOutput = true, RedirectStandardError = true };
+                    using (var p = Process.Start(psi)!)
+                    {
+                        await FactoryEnv.WaitForAsync(() => p.HasExited || File.Exists(started), "PassTests to start");
+                        Assert.False(p.HasExited, "the CLI exited before PassTests started");
+                        p.Kill();
+                        await p.WaitForExitAsync();
+                    }
+                    string[] run = [r.Id, "--runs-dir", Path.GetDirectoryName(r.RunDir)!];
+                    var (halted, o, e) = await r.G.Env.RunAsync(["resume", .. run]);
+                    Assert.True(halted == 2, o + e);
+                    Assert.Equal("halted", r.Status);
+                    return await r.G.Env.RunAsync(["retry", .. run]);
+                });
+
+            // the lost attempt ends as PassTests too
+            AssertRecovered(r, $"{RedCommitted} PassTests {Implement} Commit");
+        }
+        finally { File.WriteAllText(gate, ""); }
+    }
+
+    [Fact]
+    public async Task ApprovingARecoveredRun_MergesPushesAndCleansUpOnce()
+    {
+        using var r = new V4Run();
+        await r.RunAsync(buildFailures: 1);
+        Assert.Equal("paused", r.Status);
+        var candidate = r.G.Head(r.Id);
+        var editable = Regex.Match(r.Text, @"Answer the questions in (\S+)").Groups[1].Value;
+        string[] resume = ["resume", r.Id, "--runs-dir", Path.GetDirectoryName(r.RunDir)!];
+
+        var (refused, _, _) = await r.G.Env.RunAsync(resume);
+
+        Assert.Equal(1, refused);
+        Assert.Equal("paused", r.Status);
+        Assert.Equal(r.Before, r.G.Head("main"));
+        Assert.Equal(r.Before, r.RemoteMain);
+
+        File.WriteAllText(editable, File.ReadAllText(editable).Replace("status: open",
+            "status: answered\n    answer: approve\n    answered_by: Dana"));
+        var (code, output, err) = await r.G.Env.RunAsync(resume);
+
+        Assert.True(code == 0, output + err);
+        Assert.Equal("completed", r.Status);
+        Assert.Equal(["approved", "merged", "pushed", "cleaned-up"], r.Ended.TakeLast(4).Select(j => j.GetProperty("outcome").GetString()));
+        var published = r.RemoteMain;
+        Assert.Equal(r.G.Head("main"), published);
+        Git(r.G.Ws, "merge-base", "--is-ancestor", candidate, published);
+        Assert.False(Directory.Exists(r.Worktree));
+        Assert.False(r.G.BranchExists(r.Id));
+
+        var ended = r.Ended.Count;
+        Assert.Equal(1, (await r.G.Env.RunAsync(resume)).Code);
+        Assert.Equal(ended, r.Ended.Count);
+        Assert.Equal(published, r.RemoteMain);
     }
 }
