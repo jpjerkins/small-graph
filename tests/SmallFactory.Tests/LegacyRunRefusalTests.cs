@@ -129,24 +129,6 @@ public class LegacyRunRefusalTests
         Assert.DoesNotContain(Tag, stderr);
     }
 
-    [Fact]
-    public async Task Loops_ListAndClose_StillWorkOnALegacyRun()
-    {
-        using var env = new TestEnv();
-        var dir = Run(env, $"id: {Id}\nstatus: completed\noutcome: fail\n");
-        File.WriteAllText(Path.Combine(dir, "journal.jsonl"),
-            $$"""{"at":"2026-11-30T01:05:00Z","event":"run.completed","outcome":"fail","reason":"exit code 1","run":"{{Id}}","loop_id":"loop-{{Id}}","loop_owner":"operator"}""" + "\n");
-
-        var list = await env.RunAsync(["loops", "list", "--runs-dir", env.RunsDir]);
-        var close = await env.RunAsync(["loops", "close", "loop-" + Id, "--disposition", "abandoned", "--runs-dir", env.RunsDir]);
-
-        Assert.Equal(0, list.Code);
-        Assert.Contains("loop-" + Id, list.Out);
-        Assert.Empty(list.Err);
-        Assert.Equal(0, close.Code);
-        Assert.DoesNotContain(Tag, list.Out + close.Out + close.Err);
-    }
-
     [Theory]
     [InlineData("pre-sequences")]
     [InlineData("git tag")]

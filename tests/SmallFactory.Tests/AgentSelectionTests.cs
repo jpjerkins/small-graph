@@ -3,16 +3,15 @@ using SmallFactory.Tests.Capacity;
 
 namespace SmallFactory.Tests;
 
-/// <summary>`--agent` / `--model` on run, resume and loops propose, driven through the CLI with fake claude/opencode executables.</summary>
+/// <summary>`--agent` / `--model` on run, resume and propose, driven through the CLI with fake claude/opencode executables.</summary>
 public partial class AgentSelectionTests
 {
-    private const string LoopId = "loop-20261130T010203Z-abcd";
     private const string RunId = "20261130T010203Z-abcd";
     private const string Flags = "[--agent <claude|codex|opencode>] [--harness <executable>] [--model <model>]";
     private const string EndOfLaunch = "--end-of-launch--";
 
     private const string Pass = """{"outcome":"pass","summary":"did it"}""";
-    private const string Proposal = """{"recipient":"operator","what_happened":"The loop records exit code 1.","question":"Collect the failed command.","authority":"The operator gathers evidence.","evidence":["journal.jsonl"],"missing":"the failed command"}""";
+    private const string Proposal = """{"recipient":"operator","what_happened":"The Step exited with code 1.","question":"Collect the failed command.","authority":"The operator gathers evidence.","evidence":["jobs/1-Break/attempt-1/report.json"],"missing":"the failed command"}""";
 
     private static readonly string[] Commands = ["run", "resume", "propose"];
     private static readonly string[] Launching = ["run", "propose"]; // resume takes no agent options
@@ -82,8 +81,10 @@ public partial class AgentSelectionTests
         private FakePath? _path;
         public TestEnv Env { get; } = new();
         public string[] Args { get; private set; } = [];
+        /// <summary>The halted Run `propose` is asked about.</summary>
+        public string HaltedId { get; private set; } = "";
 
-        public static Scenario Prepare(string command)
+        public static async Task<Scenario> PrepareAsync(string command)
         {
             var s = new Scenario();
             var env = s.Env;
@@ -94,8 +95,8 @@ public partial class AgentSelectionTests
                     s.Args = env.Args(harness: false);
                     break;
                 case "propose":
-                    MakeLoop(env);
-                    s.Args = ["loops", "propose", LoopId, "--runs-dir", env.RunsDir];
+                    s.HaltedId = await env.HaltedRunAsync();
+                    s.Args = ["propose", s.HaltedId, "--runs-dir", env.RunsDir];
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(command));
             }
@@ -119,16 +120,6 @@ public partial class AgentSelectionTests
             _path?.Dispose();
             Env.Dispose();
         }
-    }
-
-    private static void MakeLoop(TestEnv env)
-    {
-        var run = Path.Combine(env.RunsDir, RunId);
-        Directory.CreateDirectory(run);
-        File.WriteAllText(Path.Combine(run, "intent.md"), "# Intent\n");
-        File.WriteAllText(Path.Combine(run, "run.yaml"), $"id: {RunId}\nstatus: completed\noutcome: fail\nworkspace: {env.Workspace}\n");
-        File.WriteAllText(Path.Combine(run, "journal.jsonl"),
-            $$"""{"at":"2026-11-30T01:05:00Z","event":"run.completed","outcome":"fail","failed_at":"1-verify","reason":"exit code 1","run":"{{RunId}}","loop_id":"{{LoopId}}","loop_owner":"operator","loop_job":"1-verify","loop_evidence":"jobs/1-verify"}""" + "\n");
     }
 
     private static void AssertProtocol(string protocol, string[] argv)
@@ -161,7 +152,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(CommandsByAgent))]
     public async Task AgentOption_SelectsProtocolAndDefaultExecutable_ClaudeWhenOmitted(string command, string? agent)
     {
-        using var s = Scenario.Prepare(command);
+        using var s = await Scenario.PrepareAsync(command);
         var expected = agent ?? "claude";
 
         var argv = await s.LaunchAsync(expected, agent is null ? [] : ["--agent", agent]);
@@ -177,7 +168,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(CommandsByAgent))]
     public async Task HarnessOption_OverridesOnlyTheExecutable(string command, string? agent)
     {
-        using var s = Scenario.Prepare(command);
+        using var s = await Scenario.PrepareAsync(command);
         var protocol = agent ?? "claude";
         var custom = Fake(s.Env, "my-agent", protocol);
 
@@ -191,7 +182,7 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task Run_RelativeHarnessPath_IsResolvedFromTheCurrentDirectory_WithOpenCodeProtocol()
     {
-        using var s = Scenario.Prepare("run");
+        using var s = await Scenario.PrepareAsync("run");
         Fake(s.Env, "fake-opencode", "opencode");
         var old = Environment.CurrentDirectory;
         Environment.CurrentDirectory = s.Env.Root;
@@ -220,7 +211,7 @@ public partial class AgentSelectionTests
     [MemberData(nameof(CommandsByModel))]
     public async Task Model_IsForwardedUnchangedAsOneArgument(string command, string model, bool modelFirst)
     {
-        using var s = Scenario.Prepare(command);
+        using var s = await Scenario.PrepareAsync(command);
         string[] agentOption = ["--agent", "opencode"], modelOption = ["--model", model];
 
         var argv = await s.LaunchAsync("opencode", modelFirst ? [.. modelOption, .. agentOption] : [.. agentOption, .. modelOption]);
@@ -255,7 +246,7 @@ public partial class AgentSelectionTests
         var data = new TheoryData<string, string[], string>();
         foreach (var c in Commands)
             foreach (var (options, error) in Invalid)
-                if (c != "run" || !error.StartsWith("--model requires", StringComparison.Ordinal)) // `run` passes a model to Claude
+                if (c == "resume" || !error.StartsWith("--model requires", StringComparison.Ordinal)) // `run` and `propose` pass a model to Claude
                     data.Add(c, options, error);
         return data;
     }
@@ -281,15 +272,29 @@ public partial class AgentSelectionTests
         string[] args = command switch
         {
             "run" => env.Args(harness: false),
-            "propose" => ["loops", "propose", LoopId, "--runs-dir", env.RunsDir],
+            "propose" => ["propose", await env.HaltedRunAsync(), "--runs-dir", env.RunsDir],
             _ => [command, RunId, "--runs-dir", env.RunsDir],
         };
-        if (command == "propose") MakeLoop(env);
 
         AssertUsageError(await env.RunAsync([.. args, .. options]), error);
 
         AssertNothingLaunched(env);
         if (command == "run") Assert.False(Directory.Exists(env.RunsDir));
+    }
+
+    [Theory]
+    [InlineData(null, "sonnet")]
+    [InlineData("claude", "sonnet")]
+    [InlineData("claude", "a model with  spaces")]
+    public async Task Propose_ForwardsModelToClaude(string? agent, string model)
+    {
+        using var s = await Scenario.PrepareAsync("propose");
+
+        var argv = await s.LaunchAsync("claude", [.. agent is null ? Array.Empty<string>() : ["--agent", agent], "--model", model]);
+
+        AssertProtocol("claude", argv);
+        Assert.Single(argv, "--model");
+        Assert.Equal(model, argv[Array.IndexOf(argv, "--model") + 1]);
     }
 
     // ---- requirement 5: other commands reject the new flags --------------------------------------------
@@ -302,15 +307,10 @@ public partial class AgentSelectionTests
         using var env = new TestEnv();
         using var path = new FakePath(env);
         using var dir = new CapDir(Cap.Example());
-        MakeLoop(env);
-        var journal = Path.Combine(env.RunsDir, RunId, "journal.jsonl");
-        var before = File.ReadAllText(journal);
         string[][] invocations =
         [
             ["capacity-check", flag, value],
             ["capacity-check", "--dir", dir.Path, flag, value],
-            ["loops", "list", "--runs-dir", env.RunsDir, flag, value],
-            ["loops", "close", LoopId, "--disposition", "done", "--runs-dir", env.RunsDir, flag, value],
         ];
 
         foreach (var args in invocations)
@@ -321,7 +321,6 @@ public partial class AgentSelectionTests
         }
 
         AssertNothingLaunched(env);
-        Assert.Equal(before, File.ReadAllText(journal)); // the loop is not closed
     }
 
     // ---- requirement 6: usage text ---------------------------------------------------------------------
@@ -330,15 +329,13 @@ public partial class AgentSelectionTests
 
     [Theory]
     [InlineData("small-graph run ")]
-    [InlineData("small-graph loops propose <loop-id>")]
+    [InlineData("small-graph propose <run-id>")]
     [InlineData("small-graph resume <run-id>")]
     public void Usage_ListsAgentFlagsOnSupportedCommands(string command) =>
         Assert.Contains(Flags, Assert.Single(Cli.Usage.Split('\n'), l => IsCommandLine(l) && l.Contains(command)));
 
     [Theory]
     [InlineData("small-graph capacity-check")]
-    [InlineData("small-graph loops list")]
-    [InlineData("small-graph loops close")]
     public void Usage_ListsNoAgentFlagsOnOtherCommands(string command)
     {
         var line = Assert.Single(Cli.Usage.Split('\n'), l => IsCommandLine(l) && l.Contains(command));
@@ -362,7 +359,7 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task OpenCodeRun_CompletesWithoutOpenRouterKey()
     {
-        using var s = Scenario.Prepare("run");
+        using var s = await Scenario.PrepareAsync("run");
         Assert.Null(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"));
 
         await s.LaunchAsync("opencode", "--agent", "opencode");
@@ -373,13 +370,13 @@ public partial class AgentSelectionTests
     [Fact]
     public async Task OpenCodePropose_CompletesWithoutOpenRouterKey_WithNoTools()
     {
-        using var s = Scenario.Prepare("propose");
+        using var s = await Scenario.PrepareAsync("propose");
         Assert.Null(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY"));
 
         var (code, stdout, stderr) = await s.InvokeAsync("--agent", "opencode");
 
         Assert.True(code == 0, stdout + stderr);
-        Assert.Contains($"Proposal for {LoopId}", stdout);
+        Assert.Contains($"Proposal for {s.HaltedId}", stdout);
         Assert.Contains("Collect the failed command.", stdout);
         var options = OptionsOf(Assert.Single(Launches(s.Env, "opencode")));
         AssertProtocol("opencode", options);

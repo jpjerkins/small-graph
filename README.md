@@ -98,7 +98,7 @@ The Run prints one line per Job and exits with a code:
 | `--harness` | the agent's name | Agent executable. |
 | `--model` | the agent's default | Model for the agent. |
 
-See the [CLI reference](docs/cli.md) for `resume`, `retry` and `loops`.
+See the [CLI reference](docs/cli.md) for `resume`, `retry` and `propose`.
 
 Without installing, run `dotnet run --project ~/dev/small-graph/src/SmallFactory -- run ...`.
 

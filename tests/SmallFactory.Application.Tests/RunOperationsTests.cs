@@ -9,7 +9,7 @@ public class RunOperationsTests
     public void Runs_are_started_and_resumed_through_run_operations(string method, Type[] parameters)
     {
         // By name, so the implementer stays free to choose the constructor and ports.
-        var operations = typeof(IRunStore).Assembly.GetType("SmallFactory.Application.RunOperations");
+        var operations = typeof(IFactoryRunStore).Assembly.GetType("SmallFactory.Application.RunOperations");
         Assert.NotNull(operations);
         Assert.Equal(typeof(Task<int>), operations.GetMethod(method, parameters)?.ReturnType);
     }
