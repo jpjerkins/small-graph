@@ -7,7 +7,8 @@ namespace SmallFactory.Application;
 /// <summary>Starts and resumes durable Runs; each method returns the CLI exit code.</summary>
 public sealed partial class RunOperations(IFactoryLoader loader, IFactoryRunStore store, IActionRunner actions,
     TextWriter @out, TextWriter err, string factoryVersion, HarnessSelection harness, Func<HarnessSelection, IAgent> agents,
-    IWorkspaceSnapshots snapshots, IPauseQuestions questions, string resumeOptions)
+    IWorkspaceSnapshots snapshots, IPauseQuestions questions, string resumeOptions,
+    string? askSkill)
 {
     public async Task<int> StartAsync(string flowPath, string intentPath, string workspace, CancellationToken ct)
     {
@@ -21,6 +22,8 @@ public sealed partial class RunOperations(IFactoryLoader loader, IFactoryRunStor
             Flow = flow.Path, Workspace = workspace, FactoryVersion = factoryVersion, Harness = harness,
         };
         using var held = store.Create(run, flow, intentPath);
+        SaveIntentHash(run);
+        SaveStart(run);
         using var journal = store.OpenJournal(run.Id);
         journal.Write("run.started", ("run", run.Id), ("flow", run.Flow), ("workspace", workspace));
         @out.WriteLine($"Run {run.Id} started → {store.RunDir(run.Id)}");
@@ -34,6 +37,7 @@ public sealed partial class RunOperations(IFactoryLoader loader, IFactoryRunStor
         if (held is null) return Refuse($"cannot resume {runId}: another process is running it", 1);
         var run = store.Load(runId);
         if (run.Status is not ("running" or "paused")) return Refuse($"cannot resume {runId}: the Run is {run.Status}", 1);
+        if (ModifiedIntent(run)) return RefuseIntent("resume", run);
 
         FactoryFlow flow;
         try { flow = Pinned(run); }
@@ -81,6 +85,7 @@ public sealed partial class RunOperations(IFactoryLoader loader, IFactoryRunStor
         var run = store.Load(runId);
         if (run.Format != 2) return Refuse($"run {runId} has unknown format '{run.Format}'", 3);
         if (run.Status != "halted") return Refuse($"cannot retry {runId}: the Run is {run.Status}", 1);
+        if (ModifiedIntent(run)) return RefuseIntent("retry", run);
 
         FactoryFlow flow;
         try { flow = Pinned(run); }

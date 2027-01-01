@@ -19,7 +19,7 @@ public sealed class OpenCodeAgent(string executable, AgentCapacity capacity, str
     public async Task<AgentReply> AskAsync(AgentRequest request, CancellationToken ct)
     {
         var psi = new ProcessStartInfo(_path);
-        foreach (var a in new[] { "run", "--format", "json", "--archived" })
+        foreach (var a in new[] { "run", "--format", "json" })
             psi.ArgumentList.Add(a);
         if (!string.IsNullOrWhiteSpace(model))
         {

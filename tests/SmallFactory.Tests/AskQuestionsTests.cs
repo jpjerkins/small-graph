@@ -12,8 +12,8 @@ public class AskQuestionsTests
 
         Assert.Contains(NextSteps, skill.Split('\n').Select(l => l.TrimEnd('\r')));
         Assert.Contains("must not act on it", skill);
-        Assert.Contains("needs_answers", skill);
-        Assert.Contains("questions-<step-id>-<timestamp>", skill);
+        Assert.Contains("artifacts", skill);
+        Assert.Contains(".small-graph/", skill);
     }
 
     [Fact]

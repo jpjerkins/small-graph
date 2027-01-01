@@ -17,3 +17,4 @@ You repair a defective test or fixture that the previous diagnosis identified, a
 
 - `pass`: the test or fixture is corrected. In the summary state what was wrong and how the correction preserves the requirement.
 - `fail`: you cannot correct it within these rules. Explain why.
+- `blocked`: you cannot correct it without a decision or information only someone else can supply. Before reporting it, read the ask-questions skill (path in the Run context) and follow it.

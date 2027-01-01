@@ -7,7 +7,7 @@ namespace SmallFactory.Application;
 public sealed partial class RunOperations
 {
     private Task<AttemptResult> Prompted(FactoryRun run, FactoryStep step, string evidence, string folder, string prompt, CancellationToken ct) =>
-        new PromptJob(agents(run.Harness ?? new()), store, questions, run.Id, folder, $"{evidence}/pause-{run.Frames[^1].Round + 1}",
+        MissingSkill(step) is { } missing ? Task.FromResult(AttemptResult.Broken(missing)) : new PromptJob(agents(run.Harness ?? new()), store, questions, run.Id, folder, $"{evidence}/pause-{run.Frames[^1].Round + 1}",
             $"{evidence}/prompt.md").RunAsync(step, prompt, Folder(run), ct);
 
     private async Task<AttemptResult> ContinueAsync(FactoryRun run, FactoryStep step, string? answers, IJournal journal, CancellationToken ct)
@@ -76,9 +76,14 @@ public sealed partial class RunOperations
     private AttemptResult Finish(FactoryRun run, FactoryStep step, string folder, AttemptResult result, IJournal journal)
     {
         var frame = run.Frames[^1];
+        if (ModifiedIntent(run)) result = AttemptResult.Broken(IntentModified);
         if (result.State != AttemptState.Failed && Outside(run, step, Evidence(frame, step)) is { } outside)
             result = AttemptResult.Broken(outside);
-        if (result is { State: AttemptState.Complete, Folder: { } moved }) run.CurrentFolder = moved;
+        if (result is { State: AttemptState.Complete, Folder: { } moved } && moved != Folder(run))
+        {
+            run.CurrentFolder = moved;
+            SaveStart(run);
+        }
         if (result.State != AttemptState.Paused) Ended(journal, frame, step, result);
         else
         {

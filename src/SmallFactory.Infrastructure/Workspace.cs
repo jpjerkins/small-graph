@@ -41,21 +41,34 @@ public sealed class WorkspaceSnapshot : IWorkspaceSnapshot
     private Dictionary<string, string> Scan()
     {
         var result = new Dictionary<string, string>();
+        // What cannot be read is still recorded, so it is seen to appear or disappear.
+        void Record(string path, string value) => result[Path.GetRelativePath(_root, path).Replace('\\', '/')] = value;
         void Walk(string dir)
         {
-            foreach (var f in Directory.EnumerateFiles(dir))
+            string[] files, dirs;
+            try { (files, dirs) = (Directory.GetFiles(dir), Directory.GetDirectories(dir)); }
+            catch (Exception e) when (dir != _root && Unreadable(e)) { Record(dir, "unreadable"); return; }
+            foreach (var f in files)
             {
-                using var fs = File.OpenRead(f);
-                result[Path.GetRelativePath(_root, f).Replace('\\', '/')] = Convert.ToHexString(SHA256.HashData(fs));
+                try
+                {
+                    using var fs = File.OpenRead(f);
+                    Record(f, Convert.ToHexString(SHA256.HashData(fs)));
+                }
+                catch (Exception e) when (Unreadable(e)) { Record(f, "unreadable"); }
             }
-            foreach (var d in Directory.EnumerateDirectories(dir))
+            foreach (var d in dirs)
             {
                 var full = Path.GetFullPath(d).TrimEnd(Path.DirectorySeparatorChar);
                 if (IgnoredDirs.Contains(Path.GetFileName(full)) || full == _runsDir) continue;
+                // Like git: a folder link is an entry itself. Following it could loop, or leave the workspace.
+                if (new DirectoryInfo(full).LinkTarget is { } target) { Record(d, $"link:{target}"); continue; }
                 Walk(d);
             }
         }
         Walk(_root);
         return result;
     }
+
+    private static bool Unreadable(Exception e) => e is IOException or UnauthorizedAccessException;
 }

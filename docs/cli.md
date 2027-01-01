@@ -95,13 +95,30 @@ sequences:
   run.yaml                    Run record (`format: 2`, atomically rewritten)
   journal.jsonl               append-only Journal
   intent.md                   copy of the Intent at start
+  intent.sha256               SHA-256 of that copy
+  start.json                  file hashes that changes.md compares against
   definitions/                pinned factory.yaml, Flow files, Actions, prompts and scripts
   jobs/[call-<n>-]<step>-<Action>/attempt-<n>/
     inputs.json, past-reports.json, report.json (a valid report, if any)
-    prompt Actions:           prompt.md, harness-output.json, stderr.txt
+    prompt Actions:           changes.md, prompt.md, harness-output.json, stderr.txt
     script/command Actions:   output.txt, reported.json (what the Action wrote)
     pause-<n>/, resume-<n>/   pause artifacts and continuations
 ```
+
+### Run context
+
+Besides the Run ID, the Intent copy, the folders, the parameters and the earlier reports, a prompt is given:
+
+| Line | Value |
+| --- | --- |
+| `Changes since Run start` | Path of this attempt's `changes.md`: files added, modified and deleted in the current folder since the Run started (committed or not), or since the Run last moved folder. |
+| `Earlier Jobs' evidence` | Path of the Run's `jobs` folder. |
+| `Triggering Job's evidence` | Only in a Sequence called by a handler: the Action, its outcome and the folder holding its report. With nested calls, the nearest handled outcome. |
+| skill path | Only for an Action with a paused outcome: `$SMALL_GRAPH_HOME/skills/ask-questions/SKILL.md`. If it is missing, the attempt is `failed` and the agent is not called. |
+
+### Intent protection
+
+The Run records the SHA-256 of its copy of the Intent. If after any attempt or continuation that copy is changed or missing, the attempt is `failed` with `Intent modified during Run` and the Run halts (exit 2). `resume` and `retry` make the same check first and, on a mismatch, exit 1 without changing the Run: restore the copy, or start a new Run. The original can change or be deleted without affecting the Run. Runs recorded before this existed skip the check, and have no `changes.md` unless they move folder.
 
 ### Run record (`run.yaml`)
 
@@ -292,13 +309,13 @@ In the [code-change learning sequence](teaching-goal.md#code-change-learning-seq
 
 ## Agent harnesses
 
-Prompt Actions run through one of three harnesses, in the current folder. The report schema is built from the Action's declared outcomes, and the reply must have `outcome` and `summary`. The prompt is the Action's Markdown file plus a `## Run context` section.
+Prompt Actions run through one of three harnesses, in the current folder. The report schema is built from the Action's declared outcomes, and the reply must have `outcome` and `summary`. The prompt is the Action's Markdown file plus a [`## Run context`](#run-context) section.
 
 | `--agent` | Invocation for a Step |
 | --- | --- |
 | `claude` | `claude -p <prompt> --output-format json --json-schema <schema> [--model <model>] --permission-mode acceptEdits --allowedTools Bash Read Edit Write Glob Grep` |
 | `codex` | `codex exec --json --ephemeral --skip-git-repo-check --output-schema <file> --output-last-message <file> [--model <model>] --sandbox workspace-write -- <prompt>` |
-| `opencode` | `opencode run --format json --archived [--model <model>] --auto -- <prompt with the schema appended>` |
+| `opencode` | `opencode run --format json [--model <model>] --auto -- <prompt with the schema appended>` |
 
 A harness that cannot start, times out, exits non-zero, reports an error, or returns no valid structured reply makes the attempt `failed`. `harness-output.json` and `stderr.txt` keep what it said.
 
@@ -318,5 +335,5 @@ Runs are recorded under `.small-graph/runs` in the current directory. Note that 
 
 - Steps run sequentially.
 - `--permission-mode acceptEdits` plus the `Bash` allow-list means the Claude agent can run **arbitrary shell commands** and edit files. Only point the factory at workspaces you are willing to let an agent modify. Nothing sandboxes Claude from the rest of the machine.
-- `may-change` checks skip `.git`, `bin`, `obj`, `node_modules`, `.small-graph`, `.small-graph-coverage` and the runs dir.
+- `may-change` checks skip `.git`, `bin`, `obj`, `node_modules`, `.small-graph`, `.small-graph-coverage` and the runs dir. A link to a folder is compared as a link; changes inside its target are not seen through it.
 - Unix-oriented: `command` Actions run with `/bin/sh -c`.

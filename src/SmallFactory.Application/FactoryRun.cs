@@ -12,6 +12,8 @@ public sealed class FactoryFrame
     /// <summary>With <see cref="Then"/>: the handler waiting for its call to return.</summary>
     public string? Handling { get; set; }
     public string? Then { get; set; }
+    /// <summary>The report that <see cref="Handling"/> came from.</summary>
+    public string? Report { get; set; }
     /// <summary>How many times the current attempt has paused.</summary>
     public int Round { get; set; }
     /// <summary>Set only while the attempt is durably paused; cleared before it continues.</summary>

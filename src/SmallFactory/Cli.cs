@@ -117,8 +117,11 @@ public static class Cli
         return new(new FactoryFileLoader(), store, new ActionRunner(store, questions), @out, err,
             typeof(Cli).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
             Selection(opts), h => Agent(h, AgentHttp()),
-            new FileWorkspaceSnapshots(), questions, RunsDirOption(runsDir));
+            new FileWorkspaceSnapshots(), questions, RunsDirOption(runsDir), AskSkill());
     }
+
+    private static string? AskSkill() => Environment.GetEnvironmentVariable("SMALL_GRAPH_HOME") is { Length: > 0 } home
+        ? Path.GetFullPath(Path.Combine(home, "skills", "ask-questions", "SKILL.md")) : null;
 
     private static bool LacksValue(string[] args, int i) =>
         i + 1 >= args.Length || (args[i] is "--agent" or "--model" && (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--")));

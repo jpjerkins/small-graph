@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using SmallFactory.Application;
 using SmallFactory.Domain;
 using YamlDotNet.RepresentationModel;
@@ -67,6 +68,12 @@ public sealed class FactoryFileStore(string runsDir) : IFactoryRunStore
     public bool Has(string runId, string relativePath) => File.Exists(Path.Combine(RunDir(runId), relativePath));
 
     public string Read(string runId, string relativePath) => File.ReadAllText(Path.Combine(RunDir(runId), relativePath));
+
+    public string? Hash(string path)
+    {
+        try { return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
 
     public string? Import(string runId, string folder, string path, string since, string destination)
     {

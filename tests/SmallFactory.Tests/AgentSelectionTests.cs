@@ -135,7 +135,11 @@ public partial class AgentSelectionTests
     {
         if (protocol == "claude") Assert.Equal("-p", argv[0]);
         else if (protocol == "codex") Assert.Equal("exec", argv[0]);
-        else Assert.Equal(["run", "--format", "json", "--archived"], argv.Take(4));
+        else
+        {
+            Assert.Equal(["run", "--format", "json"], argv.Take(3));
+            Assert.DoesNotContain("--archived", argv);
+        }
     }
 
     /// <summary>The arguments before the `--` separator, i.e. everything but the OpenCode prompt.</summary>
@@ -383,7 +387,7 @@ public partial class AgentSelectionTests
         Assert.Contains("Collect the failed command.", stdout);
         var options = OptionsOf(Assert.Single(Launches(s.Env, "opencode")));
         AssertProtocol("opencode", options);
-        Assert.Equal(["--standalone", "--agent", "no-tools"], options.Skip(4));
+        Assert.Equal(["--standalone", "--agent", "no-tools"], options.Skip(3));
         Assert.Empty(Launches(s.Env, "claude"));
     }
 

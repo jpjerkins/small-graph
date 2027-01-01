@@ -28,6 +28,8 @@ public interface IFactoryRunStore
     bool Has(string runId, string relativePath);
     /// <summary>Reads a file inside the Run directory.</summary>
     string Read(string runId, string relativePath);
+    /// <summary>The SHA-256 of any file, by absolute path; null if it cannot be read.</summary>
+    string? Hash(string path);
     /// <summary>Copies an artifact the attempt wrote under <paramref name="folder"/> into the Run directory.</summary>
     /// <param name="since">A Run file written before the attempt started; an artifact must not be older.</param>
     /// <returns>Why the file is not acceptable, or null once copied.</returns>

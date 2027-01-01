@@ -8,7 +8,8 @@ namespace SmallFactory.Application;
 public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuestions questions, string runId, string evidence,
     string pause, string since)
 {
-    public static string Render(FactoryStep step, string run, string intent, string workspace, string folder, string reports) => $"""
+    public static string Render(FactoryStep step, string run, string intent, string workspace, string folder, string reports,
+        IEnumerable<string> context) => $"""
         {step.Action.Prompt}
 
         ## Run context
@@ -17,6 +18,7 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
         - Intent artifact (read-only, do not modify): `{intent}`
         - Starting folder: `{workspace}`
         - Current folder (your working directory): `{folder}`
+        {string.Join("\n", context.Select(line => $"- {line}"))}
         - Parameters: {JsonSerializer.Serialize(step.With)}
         - Earlier Jobs' reports, oldest first: {reports}
         """;
@@ -68,7 +70,7 @@ public sealed class PromptJob(IAgent agent, IFactoryRunStore store, IPauseQuesti
         return JsonSerializer.Serialize(new { type = "object", properties, required = new[] { "outcome", "summary" }, additionalProperties = false });
     }
 
-    private static bool Pauses(ActionDefinition action) => action.Outcomes.Any(o => o.State == AttemptState.Paused);
+    internal static bool Pauses(ActionDefinition action) => action.Outcomes.Any(o => o.State == AttemptState.Paused);
 
     // Checked here too: not every harness enforces the schema.
     private AttemptResult Record(ActionDefinition action, JsonElement report, string workspace)
