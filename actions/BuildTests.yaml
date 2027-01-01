@@ -1,0 +1,4 @@
+command: dotnet build
+outcomes:
+  passed: { result: success, state: complete, exit-code: 0 }
+  build-failed: { result: fail, state: complete, exit-code: 1 }

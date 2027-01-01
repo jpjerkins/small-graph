@@ -1,0 +1,4 @@
+command: small-graph-git clean-up-worktree
+outcomes:
+  cleaned-up: { result: success, state: complete }
+  git-failed: { result: fail, state: failed }

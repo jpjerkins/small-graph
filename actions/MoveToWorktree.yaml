@@ -1,0 +1,5 @@
+command: small-graph-git move-to-worktree
+changes-folder: true
+outcomes:
+  moved: { result: success, state: complete }
+  git-failed: { result: fail, state: failed }

@@ -1,0 +1,6 @@
+command: small-graph-git commit
+parameters: { label: "" }
+outcomes:
+  committed: { result: success, state: complete }
+  nothing-to-commit: { result: fail, state: complete }
+  git-failed: { result: fail, state: failed }

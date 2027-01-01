@@ -1,0 +1,4 @@
+command: small-graph-git push
+outcomes:
+  pushed: { result: success, state: complete }
+  git-failed: { result: fail, state: failed }

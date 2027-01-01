@@ -1,0 +1,11 @@
+command: small-graph-dotnet check-tests
+parameters:
+  command: 'dotnet test --collect:"XPlat Code Coverage" --results-directory .small-graph-coverage'
+  coverage-dir: .small-graph-coverage
+  min-line-rate: "0.80"
+outcomes:
+  passed: { result: success, state: complete }
+  tests-failed: { result: fail, state: complete }
+  coverage-low: { result: fail, state: complete }
+  coverage-unknown: { result: fail, state: complete }
+  git-failed: { result: fail, state: failed }
