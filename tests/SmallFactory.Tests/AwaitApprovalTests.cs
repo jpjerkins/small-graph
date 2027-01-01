@@ -13,7 +13,7 @@ public class AwaitApprovalTests
     }
 
     private static Task<(int Code, string Out, string Err)> ApproveAsync(GitRunEnv g, string? id = null) =>
-        g.Env.RunAsync(["approve", id ?? g.RunId, "--runs-dir", g.Env.RunsDir, "--harness", g.Env.Harness]);
+        g.Env.ContinueLegacyAsync("approve", id ?? g.RunId);
 
     private static string Status(GitRunEnv g) => (string)g.Env.RunYaml()["status"];
     private static int JobStarts(GitRunEnv g) => g.Env.Events().Count(e => e == "job.started");

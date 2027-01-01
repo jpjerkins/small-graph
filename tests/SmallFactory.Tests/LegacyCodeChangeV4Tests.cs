@@ -212,7 +212,7 @@ public partial class CodeChangeV4Tests
 
         public async Task<(int, string)> ApproveAsync()
         {
-            var (c, o, e) = await Env.RunAsync(["approve", G.RunId, "--runs-dir", Env.RunsDir, "--harness", Env.Harness]);
+            var (c, o, e) = await Env.ContinueLegacyAsync("approve", G.RunId);
             return (c, o + e);
         }
     }

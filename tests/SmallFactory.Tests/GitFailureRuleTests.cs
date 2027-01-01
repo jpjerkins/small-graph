@@ -84,7 +84,7 @@ public class FlowEngineGitFailureTests
         var current = Directory.CreateDirectory(Path.Combine(env.Root, "current")).FullName; // not a repository
         AwaitingRun(env, current);
 
-        var (code, _, err) = await env.RunAsync(["approve", "r1", "--runs-dir", env.RunsDir, "--harness", env.Harness]);
+        var (code, _, err) = await env.ContinueLegacyAsync("approve", "r1");
 
         Assert.Equal(1, code);
         Assert.StartsWith("error: cannot approve r1: git rev-parse failed (exit 128): ", err);
@@ -96,7 +96,7 @@ public class FlowEngineGitFailureTests
         using var env = new TestEnv();
         AwaitingRun(env, Path.Combine(env.Root, "deleted"));
 
-        var (code, _, err) = await env.RunAsync(["approve", "r1", "--runs-dir", env.RunsDir, "--harness", env.Harness]);
+        var (code, _, err) = await env.ContinueLegacyAsync("approve", "r1");
 
         Assert.Equal(1, code);
         Assert.StartsWith("error: cannot approve r1: ", err);

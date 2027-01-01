@@ -47,7 +47,7 @@ public partial class CodeChangeV4Tests
     }
 
     private static async Task ResumeOnly(Scn s) =>
-        (s.Code, s.Out, s.Err) = await s.Env.RunAsync(["resume", s.G.RunId, "--runs-dir", s.Env.RunsDir, "--harness", s.Env.Harness]);
+        (s.Code, s.Out, s.Err) = await s.Env.ContinueLegacyAsync("resume", s.G.RunId);
 
     private static async Task AnswerAndResume(Scn s)
     {

@@ -166,7 +166,7 @@ public partial class CodeChangeV4Tests
     }
 
     [Fact]
-    public async Task Guidance_ApproveThatEndsInFailure_PrintsProposeCommand()
+    public async Task Guidance_RefusedApproveOfALegacyRun_PrintsNone()
     {
         using var g = new GitRunEnv();
         g.Env.WriteFlow("name: wt\nsteps:\n  - action: MoveToWorktree\n  - action: /write-tests\n  - action: Commit\n  - action: AwaitApproval\n  - action: CheckCommand\n    command: 'false'\n");
@@ -176,8 +176,9 @@ public partial class CodeChangeV4Tests
 
         var (code, stdout, stderr) = await g.Env.RunAsync(["approve", g.RunId, "--runs-dir", g.Env.RunsDir, "--harness", g.Env.Harness]);
 
-        Assert.True(code == 1, stdout + stderr);
-        Assert.Equal(["loops", "propose", LoopOf(g.Env), "--runs-dir", g.Env.RunsDir], PrintedProposeArgs(g.Env, stdout));
+        Assert.True(code == 3, stdout + stderr);
+        Assert.Contains("pre-sequences", stderr);
+        AssertNoGuidance(stdout + stderr);
     }
 
     [Fact]
@@ -209,7 +210,7 @@ public partial class CodeChangeV4Tests
         Assert.Equal(1, (await env.RunAsync()).Code);
         var failedRun = Path.GetFileName(env.RunDir);
 
-        foreach (var (command, id, expected) in new[] { ("approve", failedRun, 1), ("resume", failedRun, 1), ("approve", "nope", 3), ("resume", "nope", 3) })
+        foreach (var (command, id, expected) in new[] { ("approve", failedRun, 3), ("resume", failedRun, 3), ("approve", "nope", 3), ("resume", "nope", 3) })
         {
             var (code, stdout, stderr) = await env.RunAsync([command, id, "--runs-dir", env.RunsDir]);
             Assert.Equal(expected, code);

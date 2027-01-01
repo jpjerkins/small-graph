@@ -19,7 +19,7 @@ public partial class AgentSelectionTests
         return s;
     }
 
-    public static TheoryData<string> AgentCommands() => [.. Commands];
+    public static TheoryData<string> AgentCommands() => [.. Launching];
 
     // ---- requirement 16: selection and default executable ----------------------------------------------
 
@@ -82,7 +82,7 @@ public partial class AgentSelectionTests
     public static TheoryData<string, string, bool> CodexCommandsByModel()
     {
         var data = new TheoryData<string, string, bool>();
-        foreach (var c in Commands)
+        foreach (var c in Launching)
         {
             data.Add(c, "model with spaces", false);
             data.Add(c, "model with spaces", true);
@@ -112,41 +112,26 @@ public partial class AgentSelectionTests
     [Theory]
     [InlineData("approve")]
     [InlineData("resume")]
-    public async Task CodexSettings_AreNeitherPersistedNorRestored(string command)
+    public async Task CodexSettings_AreNotPersisted_AndTheLegacyRunIsRefused(string command)
     {
         const string model = "zzcodex-distinct-model-8k2w";
         using var s = await CodexScenarioAsync(command, "codex", "--agent", "codex", "--model", model);
-        var starter = command == "approve" ? "starter" : "asker";
-        void AssertNotPersisted()
-        {
-            var yaml = File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml"));
-            Assert.DoesNotContain("distinct-model-8k2w", yaml);
-            Assert.DoesNotContain("codex", yaml, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain(Path.Combine(s.Env.Root, starter), yaml);
-        }
-        AssertNotPersisted();
-        var starts = Launches(s.Env, "starter").Count;
+        var yaml = File.ReadAllText(Path.Combine(s.Env.RunDir, "run.yaml"));
+        Assert.DoesNotContain("distinct-model-8k2w", yaml);
+        Assert.DoesNotContain("codex", yaml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Path.Combine(s.Env.Root, command == "approve" ? "starter" : "asker"), yaml);
 
-        var argv = await s.LaunchAsync("claude");
-
-        AssertProtocol("claude", argv);
-        Assert.DoesNotContain("--model", argv);
-        Assert.DoesNotContain(model, argv);
-        Assert.Equal(starts, Launches(s.Env, "starter").Count);
-        AssertNotPersisted();
+        await AssertRefusedAsLegacyAsync(s);
     }
 
     [Theory]
     [InlineData("approve")]
     [InlineData("resume")]
-    public async Task ApproveAndResume_UseFreshCodexOptions_AfterAClaudeStart(string command)
+    public async Task ApproveAndResume_WithFreshCodexOptions_AreStillRefused(string command)
     {
         using var s = await CodexScenarioAsync(command);
 
-        var argv = await s.LaunchAsync("codex", "--agent", "codex", "--model", "fresh model");
-
-        AssertProtocol("codex", argv);
-        Assert.Equal("fresh model", OptionsOf(argv)[Array.IndexOf(OptionsOf(argv), "--model") + 1]);
+        await AssertRefusedAsLegacyAsync(s, "--agent", "codex", "--model", "fresh model");
     }
 
     // ---- requirement 18: invalid options ---------------------------------------------------------------

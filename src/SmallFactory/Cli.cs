@@ -21,8 +21,8 @@ public static class Cli
 
         Claude is the default agent. The default executable is `claude`, `codex` or `opencode`, matching the agent; --harness overrides
         only the executable. A Flow with `sequences` records the agent options at start, accepts --model for Claude too, and refuses
-        them on resume. For other Flows, --model is for OpenCode and Codex only, and agent options are not persisted: repeat your
-        agent flags on approve or resume to reuse them.
+        them on resume. For other Flows, --model is for OpenCode and Codex only, and their Runs cannot be approved or resumed,
+        even if you repeat the agent flags.
 
         Exit codes: 0 pass, 1 negative Outcome, 2 Runner failure, 3 invalid usage/Flow/inputs, 130 interrupted.
         """;
@@ -79,6 +79,7 @@ public static class Cli
             return await Operations(runsDir, opts, @out, err).ResumeAsync(runId, ct);
         }
         if (ModelProblem(opts) is { } modelProblem) return Usage3(err, modelProblem);
+        if (IsLegacyRun(runsDir, runId)) return RefuseLegacy(runId, err);
         using var http = AgentHttp();
         var engine = Engine(Agent(opts, http), runsDir, @out);
         try { return Report(await (resume ? engine.ResumeAsync(runId, ct) : engine.ApproveAsync(runId, ct)), runsDir, @out, err); }
@@ -98,12 +99,22 @@ public static class Cli
         }
         var runsDir = Path.GetFullPath(opts.GetValueOrDefault("--runs-dir") ?? Path.Combine(".small-graph", "runs"));
         var format = new FactoryFileStore(runsDir).Format(args[1]);
+        if (format is null && IsLegacyRun(runsDir, args[1])) return RefuseLegacy(args[1], err);
         if (format != "2")
         {
             err.WriteLine(format is null ? $"error: no such durable run '{args[1]}'" : $"error: run {args[1]} has unknown format '{format}'");
             return 3;
         }
         return await Operations(runsDir, opts, @out, err).RetryAsync(args[1], opts.GetValueOrDefault("--reason"), ct);
+    }
+
+    // Call only once Format is null: a record without `format` (or unreadable) predates sequences.
+    private static bool IsLegacyRun(string runsDir, string runId) => File.Exists(Path.Combine(runsDir, runId, "run.yaml"));
+
+    private static int RefuseLegacy(string runId, TextWriter err)
+    {
+        err.WriteLine($"error: run {runId} is a legacy Run and cannot be continued; use the git tag `pre-sequences` (see docs/cutover-pre-sequences.md)");
+        return 3;
     }
 
     private static string? AgentOption(Dictionary<string, string> opts) =>
@@ -156,7 +167,7 @@ public static class Cli
         new(new AgenticRunner(agent), new DeterministicRunner(), @out, new GitCli(), new FileRunStore(runsDir),
             new FlowFileLoader(), new RulesEngineRouter(), new FileWorkspaceSnapshots(), new DiskFiles(), new QuestionAnswers());
 
-    private static int Report(RunResult result, string runsDir, TextWriter @out, TextWriter err)
+    internal static int Report(RunResult result, string runsDir, TextWriter @out, TextWriter err)
     {
         var id = result.RunId;
         switch (result.Status)
