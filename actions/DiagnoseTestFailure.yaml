@@ -1,0 +1,12 @@
+prompt: flows/actions/diagnose-test-failure.md
+may-change: []
+outcomes:
+  test-defect:
+    result: success
+    state: complete
+    description: "A test or fixture this Run added or changed is defective. Also set test-name (exact TRX test name) and expected-failure (a substring of the repaired test's failure)."
+    outputs: [test-name, expected-failure]
+  implementation-defect: { result: success, state: complete, description: "The tests are right and the implementation is wrong." }
+  ambiguous-intent: { result: fail, state: complete, description: "The Intent does not settle which side is right." }
+  inconclusive: { result: fail, state: complete, description: "The problem could not be reproduced or decided." }
+  baseline-test-defect: { result: fail, state: complete, description: "The defect is in a test this Run did not add or change." }

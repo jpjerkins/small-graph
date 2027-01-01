@@ -16,6 +16,9 @@ public sealed partial class RunOperations
         var pause = frame.Pause!;
         var evidence = Evidence(frame, step);
         var folder = $"{evidence}/resume-{frame.Round}";
+        // The attempt keeps the parameters it started with.
+        using (var inputs = JsonDocument.Parse(store.Read(run.Id, $"{evidence}/inputs.json")))
+            step = step with { With = inputs.RootElement.GetProperty("parameters").Deserialize<Dictionary<string, string>>()! };
         frame.Pause = null;
         if (Outside(run, step, evidence) is { } outside) return Finish(run, step, folder, AttemptResult.Broken(outside), journal);
 
