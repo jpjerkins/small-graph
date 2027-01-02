@@ -24,19 +24,16 @@ In this Flow, a successful outcome advances the Run. An unhandled negative outco
 ```sh
 git clone https://github.com/jpjerkins/small-graph.git ~/dev/small-graph
 cd ~/dev/small-graph
-scripts/install.sh                                            # puts `small-graph` and its providers on PATH
-ln -s "$PWD/skills/intent"      ~/.claude/skills/intent       # /intent
-ln -s "$PWD/skills/factory-run" ~/.claude/skills/factory-run  # /factory-run
+scripts/install.sh                                            # installs small-graph, its providers and the skills
 ```
 
-- **Install location:** `install.sh` publishes to `~/.local/share/small-graph` and writes `~/.local/bin/small-graph`, which must be on your `PATH`. Override with `PREFIX=...` and `BIN_DIR=...`.
+- **Install location:** `install.sh` installs a self-contained factory root (binaries, `factory.yaml`, `flows/`, `actions/`, `capacity/`, `skills/`, `scripts/`, `docs/`) to `~/.local/share/small-graph` and writes `~/.local/bin/small-graph`, which must be on your `PATH`. Override with `PREFIX=...` (or `SMALL_GRAPH_HOME=...`) and `BIN_DIR=...`. The definition folders under `PREFIX` are replaced on every install, so don't edit them there or point `PREFIX` at a folder holding your own.
+- **Skills:** `install.sh` links `intent` (`/intent`) and `factory-run` (`/factory-run`) into `~/.claude/skills` and `~/.agents/skills`, replacing any file or link already there.
 - **The git provider:** `install.sh` also installs `small-graph-git`, which `small-graph` launches from `PATH` for the git Actions (`Commit`, `Push`, `MoveToWorktree`, `MergeToMain`, `CleanUpWorktree`). It reads its inputs from environment variables, such as `SMALL_GRAPH_REPORT` (see [docs/cli.md](docs/cli.md#the-provider-small-graph-git)).
 - **The .NET provider:** `install.sh` also installs `small-graph-dotnet`, which `small-graph` launches from `PATH` for `CheckTests`, `CheckRed` and `CheckTestInventory`. Its subcommands are `check-tests`, `check-red` and `check-test-inventory`; it reads its inputs from environment variables and writes an outcome, a summary and Markdown `details` to `SMALL_GRAPH_REPORT` (see [docs/cli.md](docs/cli.md#the-provider-small-graph-dotnet)).
-- **The wrapper:** `~/.local/bin/small-graph` is a small shell script, not a link. It sets `SMALL_GRAPH_HOME` to the repo you installed from (unless it is already set) and runs the published binary with your arguments. `capacity-check` uses `SMALL_GRAPH_HOME` to find `capacity/`.
-- **Other clones:** a clone anywhere else works after running its own `scripts/install.sh`; the wrapper then points at that clone. If you move the repo, re-run `install.sh`.
-- **Updating:** after `git pull`, re-run `install.sh`. The skills are symlinks, so they update with the pull.
-- **Removing:** `rm -rf ~/.local/share/small-graph ~/.local/bin/small-graph ~/.local/bin/small-graph-git ~/.local/bin/small-graph-dotnet ~/.claude/skills/intent ~/.claude/skills/factory-run`.
-- **Location matters:** the skills expect the repo at `~/dev/small-graph`.
+- **The wrapper:** `~/.local/bin/small-graph` is a small shell script, not a link. It sets `SMALL_GRAPH_HOME` to the install location (unless it is already set) and runs the published binary with your arguments. `capacity-check` uses `SMALL_GRAPH_HOME` to find `capacity/`.
+- **Updating:** after `git pull`, re-run `install.sh`. The installed copy does not change until you do.
+- **Removing:** `rm -rf ~/.local/share/small-graph ~/.local/bin/small-graph ~/.local/bin/small-graph-git ~/.local/bin/small-graph-dotnet ~/.claude/skills/intent ~/.claude/skills/factory-run ~/.agents/skills/intent ~/.agents/skills/factory-run`.
 
 ## Prepare the workspace
 
@@ -63,7 +60,7 @@ The workspace is the project the factory changes. Before a Run:
 Run `/intent` from the small-graph checkout and name the implementation slice from the [roadmap](docs/roadmap.md). Once you agree on the Intent, pass its saved path and select `code-change-v4`.
 
 ```text
-/factory-run ~/dev/intents/<slug>.md --flow ~/dev/small-graph/flows/code-change-v4.yaml
+/factory-run ~/dev/intents/<slug>.md --flow ~/.local/share/small-graph/flows/code-change-v4.yaml
 ```
 
 Run from the default branch. On the happy path v4 merges and pushes automatically. If the Run reaches publication after recovery, it pauses for approval first. After the slice is complete, mark it **Done** in the roadmap and record the Run ID or commit under **Evidence**.
@@ -73,7 +70,7 @@ Run from the default branch. On the happy path v4 merges and pushes automaticall
 ```sh
 cd path/to/workspace
 small-graph run \
-  --flow ~/dev/small-graph/flows/code-change-v1.yaml \
+  --flow ~/.local/share/small-graph/flows/code-change-v1.yaml \
   --intent ~/dev/intents/<slug>.md \
   --workspace .
 ```
@@ -110,7 +107,7 @@ Without installing, run `dotnet run --project ~/dev/small-graph/src/SmallFactory
 small-graph capacity-check [--dir <dir>]
 ```
 
-- **Folder:** it reads `$SMALL_GRAPH_HOME/capacity` (the installed wrapper sets `SMALL_GRAPH_HOME` to the repo). Use `--dir <dir>` to point it elsewhere.
+- **Folder:** it reads `$SMALL_GRAPH_HOME/capacity` (the installed wrapper sets `SMALL_GRAPH_HOME` to the install location). Use `--dir <dir>` to point it elsewhere.
 - **Rules:** the windows, reserves, thresholds and overrides live in `capacity/policy.md`. Any mistake there puts every subscription on HOLD.
 - **Output:** one line per subscription, in the form `OK|HOLD <sub> <reason> margin=<m>`.
 
