@@ -7,7 +7,9 @@ description: Start a small-graph Run on an Intent and report its result. Use on 
 
 Arguments: `<intent path> [workspace]`. Workspace defaults to the session's current directory. Accept `--flow <path>` and `--runs-dir <path>` overrides if the owner gives them. Resolve every path to absolute.
 
-Reference for the CLI (options, run dir, Journal events): `~/dev/small-graph/docs/cli.md`.
+`$SMALL_GRAPH_HOME` is the installed factory root; if it is unset, use `$HOME/.local/share/small-graph`.
+
+Reference for the CLI (options, run dir, Journal events): `$SMALL_GRAPH_HOME/docs/cli.md`.
 
 ## 1. Preflight
 
@@ -18,10 +20,10 @@ Reference for the CLI (options, run dir, Journal events): `~/dev/small-graph/doc
 
 ## 2. Start
 
-Command: `small-graph` if `command -v small-graph` finds it, else `dotnet run --project ~/dev/small-graph/src/SmallFactory --`.
+`small-graph` must be on `PATH` (re-run `scripts/install.sh`). If `command -v small-graph` finds nothing, say so and stop.
 
 ```
-<cmd> run --flow <flow, default ~/dev/small-graph/flows/code-change-v1.yaml> \
+small-graph run --flow <flow, default $SMALL_GRAPH_HOME/flows/code-change-v1.yaml> \
   --intent <abs intent> --workspace <abs workspace> [--runs-dir <abs dir>]
 ```
 

@@ -33,6 +33,9 @@ public class GitProviderInstallTests
         install.Environment["PATH"] = Path.GetDirectoryName(dotnet) + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         install.Environment["PREFIX"] = Path.Combine(env.Root, "prefix");
         install.Environment["BIN_DIR"] = bin;
+        // install.sh links skills under HOME: keep the run away from the real one
+        install.Environment["HOME"] = Path.Combine(env.Root, "home");
+        install.Environment.Remove("SMALL_GRAPH_HOME");
 
         var (code, output) = Sh(install);
 
